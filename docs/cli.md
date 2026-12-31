@@ -4,6 +4,9 @@ Configure the app against an installed SDK 0.1 package for the target
 architecture. Select a package with CPU ONNX and BotPsy support for those
 optional features.
 
+For the default Windows build, provide the [desktop build inputs](desktop.md).
+Set `PLANB_BUILD_DESKTOP=OFF` to build a standalone CLI.
+
 ```sh
 cmake -S app -B build/app -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="/path with spaces/installed sdk"

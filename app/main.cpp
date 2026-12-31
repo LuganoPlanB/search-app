@@ -1,4 +1,7 @@
 #include "cli.hpp"
+#ifdef PLANB_BUILD_DESKTOP
+#include "desktop/application.hpp"
+#endif
 
 #include <csignal>
 #include <filesystem>
@@ -30,9 +33,18 @@ void interrupt(int) {
 #endif
 
 // Dispatch convention from local-ai-transcribe's native/main.cpp by Jaromil:
-// native Unicode argv feeds a shared argument entry point. Desktop admission
-// will be added to the no-argument branch when the desktop target is available.
+// native Unicode argv feeds a shared argument entry point.
 int entry(const std::vector<std::string>& arguments) {
+#ifdef PLANB_BUILD_DESKTOP
+    if (arguments.empty()) {
+#ifdef _WIN32
+        DWORD owner = 0;
+        if (GetConsoleProcessList(&owner, 1) == 1 && owner == GetCurrentProcessId())
+            FreeConsole();
+#endif
+        return planb::app::desktop::run();
+    }
+#endif
 #ifdef _WIN32
     SetConsoleCtrlHandler(interrupt, TRUE);
 #else

@@ -1,5 +1,5 @@
 #include "cli.hpp"
-#include "wire.hpp"
+#include "source_file.hpp"
 
 #include <planb/commands.h>
 #include <planb/media.h>
@@ -17,11 +17,6 @@
 #include <map>
 #include <optional>
 #include <thread>
-
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif
 
 namespace planb::app {
 namespace {
@@ -205,26 +200,6 @@ fs::path location(const Options& options, std::string_view key) {
         return {};
     const auto raw = options.require(key);
     return fs::weakly_canonical(fs::absolute(native_path(raw)));
-}
-
-bool same_part(const fs::path& left, const fs::path& right) {
-#ifdef _WIN32
-    return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
-#else
-    return left == right;
-#endif
-}
-
-bool inside(const fs::path& base, const fs::path& path) {
-    if (base.empty())
-        return false;
-    auto it = path.begin();
-    for (const auto& part : base) {
-        if (it == path.end() || !same_part(part, *it))
-            return false;
-        ++it;
-    }
-    return true;
 }
 
 struct Files {
@@ -492,70 +467,8 @@ Result devices(const Options& options, const Files& files, const Stop& stop) {
     return {fields + ",\"embedding\":" + embed + ",\"reranking\":" + rank};
 }
 
-constexpr size_t semantic_text_max = PLANB_SEARCH_SEMANTIC_TEXT_MAX;
 constexpr size_t corpus_bytes_max = 128 * 1024 * 1024;
 constexpr size_t corpus_files_max = 100000;
-
-struct Document {
-    std::string path;
-    std::string revision;
-    std::string text;
-};
-
-std::string stamp(const fs::path& path) {
-    const auto time = fs::last_write_time(path).time_since_epoch().count();
-    return std::to_string(time) + ":" + number(fs::file_size(path));
-}
-
-bool supported_text(fs::path path) {
-    auto suffix = utf8(path.extension());
-    for (auto& ch : suffix)
-        if (ch >= 'A' && ch <= 'Z')
-            ch = static_cast<char>(ch + ('a' - 'A'));
-    return suffix == ".txt" || suffix == ".md";
-}
-
-std::optional<Document> read_document(const fs::path& root, const fs::path& path) {
-    std::error_code error;
-    const auto canonical = fs::canonical(path, error);
-    if (error || !inside(root, canonical) || !fs::is_regular_file(canonical) ||
-        !inside(canonical, path) || !inside(path, canonical))
-        return std::nullopt;
-    const auto before = stamp(canonical);
-    const auto size = fs::file_size(canonical);
-    if (!size || size > semantic_text_max)
-        return std::nullopt;
-    std::ifstream input(canonical, std::ios::binary);
-    std::string text(static_cast<size_t>(size) + 1, '\0');
-    input.read(text.data(), static_cast<std::streamsize>(text.size()));
-    if (input.bad() || !input.eof() || input.gcount() != static_cast<std::streamsize>(size) ||
-        before != stamp(canonical))
-        return std::nullopt;
-    text.resize(static_cast<size_t>(input.gcount()));
-    if (text.empty() || !valid_utf8(text))
-        return std::nullopt;
-    // Include a stable content fingerprint so same-size edits with retained
-    // timestamps are visible on ordinary refreshes and stale hits are hidden.
-    uint64_t fingerprint = 14695981039346656037ull;
-    for (const unsigned char byte : text) {
-        fingerprint ^= byte;
-        fingerprint *= 1099511628211ull;
-    }
-    return Document{utf8(canonical), before + ":" + number(fingerprint), std::move(text)};
-}
-
-int semantic_access(void* context, const planb_search_semantic_source* source) noexcept {
-    try {
-        const auto& root = *static_cast<const fs::path*>(context);
-        const auto path = native_path(view(source->path));
-        if (source->member.bytes || !supported_text(path))
-            return 0;
-        const auto document = read_document(root, path);
-        return document && document->revision == view(source->revision);
-    } catch (...) {
-        return 0;
-    }
-}
 
 using Semantic = Handle<planb_search_semantic, planb_search_semantic_release>;
 
