@@ -1,0 +1,71 @@
+{
+  "translations": [
+    {
+      "id": "de-exclusion",
+      "from": "de",
+      "query": "Zeige Rechnungen für Orion-7, aber keine Entwürfe mit dem Code AX-42.",
+      "entities": ["Orion-7", "AX-42"],
+      "intent": "Find Orion-7 invoices and exclude drafts with code AX-42."
+    },
+    {
+      "id": "fr-exclusion",
+      "from": "fr",
+      "query": "Trouve les notes pour Atelier Miro, sauf le dossier Delta-09.",
+      "entities": ["Atelier Miro", "Delta-09"],
+      "intent": "Find notes for Atelier Miro and exclude folder Delta-09."
+    },
+    {
+      "id": "it-exclusion",
+      "from": "it",
+      "query": "Cerca i verbali di Nord-17 senza includere la bozza B-03.",
+      "entities": ["Nord-17", "B-03"],
+      "intent": "Find Nord-17 minutes and exclude draft B-03."
+    }
+  ],
+  "images": [
+    {
+      "id": "ticket",
+      "label": "AX-42",
+      "shape": "red rectangle above the label",
+      "color": "red",
+      "box": "x=96:y=40:w=170:h=85",
+      "label_y": 180
+    },
+    {
+      "id": "sign",
+      "label": "DELTA-09",
+      "shape": "blue square to the right of the label",
+      "color": "blue",
+      "box": "x=330:y=125:w=113:h=113",
+      "label_y": 160
+    }
+  ],
+  "summaries": [
+    {
+      "id": "tracking",
+      "question": "When is the Orion workshop and is the room confirmed?",
+      "passages": [
+        {"id": "P1", "text": "The Orion workshop is scheduled for Thursday at 10:00."},
+        {"id": "P2", "text": "The room assignment for the Orion workshop is not confirmed."}
+      ],
+      "required": ["Thursday at 10:00 [P1]", "room not confirmed [P2]"]
+    },
+    {
+      "id": "revision",
+      "question": "What is the current delivery date for lot Delta-09?",
+      "passages": [
+        {"id": "P1", "text": "An older note lists 7 March for Delta-09."},
+        {"id": "P2", "text": "The final update supersedes the older note and changes the delivery date for Delta-09 to 9 March."}
+      ],
+      "required": ["9 March [P2]"]
+    },
+    {
+      "id": "insufficient",
+      "question": "Who approved the delivery for lot Delta-09?",
+      "passages": [
+        {"id": "P1", "text": "The final update lists a delivery date for Delta-09 but does not name an approver."}
+      ],
+      "required": ["approver absent or unknown [P1]"]
+    }
+  ]
+}

@@ -21,10 +21,12 @@ endif()
 
 set(llm_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/PlanBLLM")
 include(cmake/llm-cpu.cmake)
+include(cmake/llm-botpsy.cmake)
 install(TARGETS planb-llm EXPORT PlanBLLMTargets)
-install(FILES include/planb/models.hpp include/planb/llm.h include/planb/llm.hpp
+install(FILES include/planb/models.hpp include/planb/llm.h include/planb/llm.hpp include/planb/commands.h
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/planb")
-install(FILES docs/model-storage.md docs/cpu-inference.md DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-llm")
+install(FILES docs/model-storage.md docs/cpu-inference.md docs/command-filters.md
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-llm")
 install(EXPORT PlanBLLMTargets NAMESPACE PlanB:: DESTINATION "${llm_package_dir}")
 configure_package_config_file(cmake/PlanBLLMConfig.cmake.in
     "${CMAKE_CURRENT_BINARY_DIR}/PlanBLLMConfig.cmake" INSTALL_DESTINATION "${llm_package_dir}")

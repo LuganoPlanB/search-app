@@ -43,6 +43,18 @@ target_compile_definitions(installed_cpp PRIVATE PLANB_TEST_EXPECT_REGEX=$<BOOL:
 target_link_libraries(installed_cpp PRIVATE PlanB::Search)
 add_test(NAME sdk.installed-cpp COMMAND installed_cpp)
 
+add_executable(installed_commands ../query_commands.cpp)
+set_target_properties(installed_commands PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(installed_commands PRIVATE PlanB::Search PlanB::LLM)
+if(MSVC)
+    target_compile_options(installed_commands PRIVATE /utf-8)
+endif()
+add_test(NAME sdk.installed-command-fallback COMMAND installed_commands)
+if(PLANB_TEST_LLM_BOTPSY_MODEL)
+    add_test(NAME sdk.installed-command-botpsy COMMAND installed_commands "${PLANB_TEST_LLM_BOTPSY_MODEL}")
+    set_tests_properties(sdk.installed-command-botpsy PROPERTIES TIMEOUT 270)
+endif()
+
 if(PLANB_TEST_LLM_MODEL AND PLANB_TEST_LLM_MMARCO_MODEL)
     add_executable(installed_retrieval ../search_retrieval_eval.cpp)
     set_target_properties(installed_retrieval PROPERTIES CXX_EXTENSIONS OFF)
@@ -81,6 +93,10 @@ if(PLANB_TEST_LLM_MODEL AND PLANB_TEST_LLM_MMARCO_MODEL)
 endif()
 
 if(WIN32)
-    set_tests_properties(sdk.installed-c sdk.installed-cpp PROPERTIES
+    set_tests_properties(sdk.installed-c sdk.installed-cpp sdk.installed-command-fallback PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${PLANB_TEST_BIN_DIR}")
+    if(PLANB_TEST_LLM_BOTPSY_MODEL)
+        set_tests_properties(sdk.installed-command-botpsy PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${PLANB_TEST_BIN_DIR}")
+    endif()
 endif()

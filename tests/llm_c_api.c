@@ -1,4 +1,4 @@
-#include <planb/llm.h>
+#include <planb/commands.h>
 
 #include <math.h>
 #include <string.h>
@@ -65,6 +65,23 @@ static int installed_reranking(const char* runtime, const char* model) {
         isfinite(logits[0]) && isfinite(logits[1]) && logits[0] > logits[1]);
 }
 
+static int offline_query_fallback(void) {
+    const char text[] = "Find PDF files except drafts";
+    const planb_llm_query_options input = {sizeof(input), {text, sizeof(text) - 1},
+        {"en-US", 5}, {"2026-03-01", 10}, {"UTC", 3}, 0};
+    planb_llm_query_proposal* proposal = NULL;
+    const planb_llm_status status = planb_llm_query_propose(NULL, &input, NULL, &proposal);
+    planb_llm_query_view output = {0};
+    output.size = sizeof(output);
+    const planb_llm_status viewed = planb_llm_query_proposal_view(proposal, &output);
+    const int ok = status == PLANB_LLM_OK && viewed == PLANB_LLM_OK &&
+        output.disposition == PLANB_LLM_QUERY_LITERAL_FALLBACK && output.reason == PLANB_LLM_QUERY_UNAVAILABLE &&
+        !output.conditions && !output.count && output.original_literal.bytes == sizeof(text) - 1 &&
+        memcmp(output.original_literal.data, text, sizeof(text) - 1) == 0;
+    planb_llm_query_proposal_destroy(proposal);
+    return ok;
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && strcmp(argv[1], "rerank") == 0)
         return installed_reranking(argv[2], argv[3]);
@@ -95,5 +112,5 @@ int main(int argc, char** argv) {
         planb_llm_embedder_info(NULL, NULL) != PLANB_LLM_INVALID_ARGUMENT ||
         strcmp(planb_llm_status_string(PLANB_LLM_CANCELLED), "Inference cancelled.") != 0)
         return 1;
-    return 0;
+    return offline_query_fallback() ? 0 : 1;
 }
