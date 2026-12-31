@@ -6,6 +6,9 @@ C or C++ clients to the installed `PlanB::Search` target. Use
 See [the API contract](docs/search-api.md) and [the portable ZIP and external
 client guide](docs/sdk-package.md).
 
+Build the [PlanB Search CLI](docs/cli.md) against the installed SDK to
+index local documents and run scripted searches.
+
 `libplanb-llm` verifies shared model files and provides offline CPU embeddings
 and passage reranking. Link C or C++ clients to the installed `PlanB::LLM`
 target. The Linux build requires OpenSSL Crypto development files. Use
