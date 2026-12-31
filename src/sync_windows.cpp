@@ -690,15 +690,20 @@ planb_search_status sync_windows(planb_search_content &content,
     return result;
 }
 
-bool sync_hit_visible(const SyncState &state, std::string_view url) {
-    if (state.coverage == PLANB_SEARCH_CONTENT_COVERAGE_OFFLINE)
-        return false;
-    const fs::path root(state.root);
+fs::path local_file_url_path(std::string_view url) {
     auto path_text = url.substr(7); // The parser already validated the file scheme and UTF-8.
     if (path_text.size() > 2 && path_text[0] == '/' && path_text[2] == ':')
         path_text.remove_prefix(1);
     auto path = fs::u8path(path_text.begin(), path_text.end()).make_preferred();
-    if (!local_path(path))
+    return local_path(path) ? path : fs::path{};
+}
+
+bool sync_hit_visible(const SyncState &state, std::string_view url) {
+    if (state.coverage == PLANB_SEARCH_CONTENT_COVERAGE_OFFLINE)
+        return false;
+    const fs::path root(state.root);
+    const auto path = local_file_url_path(url);
+    if (path.empty())
         return false;
     const auto relative = child_relative(root, path);
     const auto source = state.sources.find(relative.u16string());

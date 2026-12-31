@@ -5,8 +5,10 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 include(CTest)
 include(cmake/ffssw.cmake)
+find_package(Threads REQUIRED)
 
-add_library(planb-search SHARED src/search.cpp src/content.cpp src/recoll_response.cpp src/sync_state.cpp)
+add_library(planb-search SHARED src/search.cpp src/content.cpp src/recoll_response.cpp
+    src/sync_state.cpp src/hybrid.cpp src/hybrid_merge.cpp src/hybrid_progress.cpp src/hybrid_sources.cpp)
 add_library(PlanB::Search ALIAS planb-search)
 target_compile_features(planb-search PRIVATE cxx_std_20)
 target_compile_definitions(planb-search PRIVATE PLANB_SEARCH_BUILDING_DLL
@@ -17,7 +19,7 @@ endif()
 target_include_directories(planb-search PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(planb-search PRIVATE ffssw)
+target_link_libraries(planb-search PRIVATE ffssw Threads::Threads)
 set_target_properties(planb-search PROPERTIES
     EXPORT_NAME Search VERSION ${PROJECT_VERSION} SOVERSION 1
     CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
@@ -64,7 +66,6 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         -P "${CMAKE_CURRENT_BINARY_DIR}/tests/installed.cmake")
     set_tests_properties(sdk.installed-consumers PROPERTIES TIMEOUT 150)
 
-    find_package(Threads REQUIRED)
     add_executable(search_cursor_tests tests/search_cursor.cpp)
     target_compile_features(search_cursor_tests PRIVATE cxx_std_20)
     target_compile_definitions(search_cursor_tests PRIVATE
@@ -76,6 +77,26 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         set_tests_properties(sdk.cursor-${mode} PROPERTIES TIMEOUT 45)
         if(WIN32)
             set_tests_properties(sdk.cursor-${mode} PROPERTIES ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
+        endif()
+    endforeach()
+
+    add_executable(search_hybrid_merge_tests tests/search_hybrid_merge.cpp src/hybrid_merge.cpp)
+    target_include_directories(search_hybrid_merge_tests PRIVATE src include)
+    target_compile_features(search_hybrid_merge_tests PRIVATE cxx_std_20)
+    set_target_properties(search_hybrid_merge_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME sdk.hybrid-merge COMMAND search_hybrid_merge_tests)
+
+    add_executable(search_hybrid_tests tests/search_hybrid.cpp src/hybrid_merge.cpp src/hybrid_progress.cpp)
+    target_include_directories(search_hybrid_tests PRIVATE src)
+    target_compile_features(search_hybrid_tests PRIVATE cxx_std_20)
+    target_link_libraries(search_hybrid_tests PRIVATE PlanB::Search ffssw Threads::Threads)
+    set_target_properties(search_hybrid_tests PROPERTIES CXX_EXTENSIONS OFF)
+    foreach(mode IN ITEMS progressive cancellation names latency)
+        add_test(NAME sdk.hybrid-${mode} COMMAND search_hybrid_tests ${mode})
+        set_tests_properties(sdk.hybrid-${mode} PROPERTIES TIMEOUT 25)
+        if(WIN32)
+            set_tests_properties(sdk.hybrid-${mode} PROPERTIES ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
         endif()
     endforeach()

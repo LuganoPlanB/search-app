@@ -18,6 +18,7 @@ int main(void) {
     caps.size = sizeof(caps);
     CHECK(planb_search_get_capabilities(&caps).code == PLANB_SEARCH_OK);
     CHECK((caps.flags & PLANB_SEARCH_CAP_FOLDER) != 0);
+    CHECK((caps.flags & PLANB_SEARCH_CAP_HYBRID) != 0);
 
     planb_search_engine *engine = NULL;
     planb_search_engine_options options = {sizeof(uint32_t), PLANB_SEARCH_ABI_VERSION, 0, 0};
@@ -63,5 +64,13 @@ int main(void) {
     planb_search_engine_release(NULL);
     planb_search_root_release(NULL);
     planb_search_query_release(NULL);
+    planb_search_hybrid_query *hybrid = NULL;
+    planb_search_hybrid_event *event = NULL;
+    CHECK(planb_search_hybrid_open(NULL, &hybrid).code == PLANB_SEARCH_INVALID_ARGUMENT && !hybrid);
+    CHECK(planb_search_hybrid_next(hybrid, 0, &event).code == PLANB_SEARCH_INVALID_ARGUMENT && !event);
+    CHECK(planb_search_hybrid_event_get(event, NULL).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    planb_search_hybrid_cancel(hybrid);
+    planb_search_hybrid_release(hybrid);
+    planb_search_hybrid_event_release(event);
     return 0;
 }

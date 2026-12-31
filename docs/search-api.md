@@ -245,3 +245,68 @@ empty page. Every field view is valid until `planb_search_content_results_releas
 The results can outlive their profile. Initialize the `size` field before
 reading an individual hit. A provider output limit or invalid row returns an
 error without transferring a result page.
+
+## Hybrid matching
+
+A physical result is a named occurrence in a pinned ffssw root. Each query
+uses one generation per root opening. The canonical absolute path and
+comparable source identity identify an occurrence across overlapping roots.
+The pinned Windows folder provider uses volume and file IDs. The pinned
+Linux folder provider supplies scan-local namespaces, so the cross-root
+comparison at the same path uses its inode component. The SDK retains the
+whole identity with the selected snapshot.
+The row retains the lowest root ID that supplied the occurrence and its
+generation and reversible root-relative path. Hard links share a source
+identity and retain separate rows for their distinct paths. Content adapters
+use the same inventory occurrence for an outer-file hit and add the complete
+provider URL and internal path for a nested hit. A nested result has its own
+row and navigation target.
+
+Each adapter contributes its best one-based rank for an occurrence. Duplicate
+hits from one adapter add no extra weight. The SDK sums reciprocal ranks
+using integer floor division of 1,000,000,000 by 60 plus the source rank.
+It sorts literal whole-basename matches from the filename source first, then
+by decreasing fused score and increasing occurrence key. Case-insensitive
+literal matching follows the filename backend's ordinal policy. Path,
+wildcard and regex searches do not confer whole-basename priority.
+
+## Progressive hybrid queries
+
+Open `planb_search_hybrid_query` with a caller-provided nonzero query ID,
+one to eight pinned roots, and filename options. Assign a new ID when the
+input changes. For Recoll results, attach the content profile to its root
+entry and supply separate content query options, with the offset and limit
+set to zero. Set a content budget from 1 to 300,000 milliseconds. The SDK
+copies option text and pins the folder snapshots. Root and engine handles
+can close once the query opens. Keep content profiles open until release.
+Closing engine admission prevents subsequent opens on its root handles.
+
+Pull events with one reader using `planb_search_hybrid_next`. A timeout of
+zero polls; a positive timeout is in milliseconds. Each event carries
+the query ID. Insert at the supplied position, update an enriched row by
+its anchor, and apply a reorder from the previous position to the supplied
+position. Positions are zero-based. The anchor stays stable when another
+provider or an overlapping root enriches a row. Reorders carry position
+and identity fields. Read the row's event to obtain its string views.
+Keep an event alive while using its views, and release it after consumption.
+An event can outlive the query.
+
+The name and content workers have independent bounded queues. The capacity
+is 1 to 64 packets per worker. The ordinary candidate budget is 1 to 256
+per provider across the selected roots. Literal name searches can supply
+up to the same number of additional exact matches after the ordinary name
+budget fills. The filename worker delivers ordinary results immediately
+while a separate pass finds any remaining exact matches. Content ranks
+are assigned before root-admission filtering. A content row must match a
+regular ffssw occurrence at its current local path and file identity.
+The existing managed-profile checks also apply. The adapter reports a
+provider error if the content fields of one row exceed 64 KiB.
+
+Provider errors identify the source and, when available, the affected root.
+The remaining source can continue. The final event provides each worker's
+state, admitted candidate count and first error. A limited state indicates
+that a provider stopped at its candidate budget. EOF follows the final
+event. A timed-out read can be retried on the same query. Cancellation
+permanently stops the stream and wakes pending readers and writers.
+There are no user callbacks. Finish active calls before releasing the
+query. Release cancels and joins its workers.

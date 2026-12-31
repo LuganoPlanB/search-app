@@ -1,4 +1,5 @@
 #include <planb/search.h>
+#include <planb/search.hpp>
 #include "recoll_response.hpp"
 #include "sync_state.hpp"
 
@@ -293,6 +294,79 @@ void write_row(std::ostream &file, std::string_view label, const planb_search_co
     require(static_cast<bool>(file), "write typed fields for direct comparison");
 }
 
+void hybrid_retrieval(const fs::path &docs, const Content &content) {
+    using namespace planb::search;
+    const auto owner = engine::open(PLANB_SEARCH_CAP_HYBRID);
+    const auto pin = [&](const fs::path &path) {
+        const auto spelling = path.u16string();
+        const std::vector<uint16_t> encoded(spelling.begin(), spelling.end());
+        const planb_search_root_options options{PLANB_SEARCH_ROOT_OPTIONS_V1_SIZE,
+            PLANB_SEARCH_ROOT_FOLDER, encoded.data(), encoded.size(), nullptr, nullptr};
+        return root::open(owner, options);
+    };
+    const auto child = pin(docs / L"one");
+    const auto parent = pin(docs);
+    const planb_search_hybrid_source sources[]{{parent.get(), content.get()}, {child.get(), nullptr}};
+    const auto start = [&](uint64_t id, std::u16string_view name, std::string_view terms) {
+        const std::vector<uint16_t> encoded(name.begin(), name.end());
+        const planb_search_query_options filename{PLANB_SEARCH_QUERY_OPTIONS_V1_SIZE,
+            PLANB_SEARCH_QUERY_FILES_ONLY, encoded.data(), encoded.size(), nullptr, 0};
+        const planb_search_content_query_options retrieval{PLANB_SEARCH_CONTENT_QUERY_OPTIONS_V1_SIZE,
+            PLANB_SEARCH_CONTENT_LITERAL, terms.data(), terms.size(), 0, 0, 0, 0};
+        const planb_search_hybrid_options options{PLANB_SEARCH_HYBRID_OPTIONS_V1_SIZE,
+            32, 1, retrieval_run.timeout_ms, id, sources, std::size(sources), &filename, &retrieval};
+        return hybrid_query::open(options);
+    };
+
+    auto physical = start(501, u"same.txt", "cardinalquartz");
+    std::set<uint64_t> rows;
+    std::set<uint64_t> combined;
+    std::set<std::string> urls;
+    bool final = false;
+    for (auto event = physical.next(10000); event; event = physical.next(10000)) {
+        const auto row = event.info();
+        require(row.query_id == 501 && row.type != PLANB_SEARCH_HYBRID_ERROR,
+            "native hybrid physical event", row.status);
+        if (row.type == PLANB_SEARCH_HYBRID_INSERT)
+            rows.insert(row.anchor);
+        if (row.type == PLANB_SEARCH_HYBRID_INSERT || row.type == PLANB_SEARCH_HYBRID_ENRICH) {
+            if (row.sources == (PLANB_SEARCH_HYBRID_FILENAME | PLANB_SEARCH_HYBRID_CONTENT)) {
+                require(row.exact_filename && text(row.content.ipath).empty() &&
+                    text(row.content.passage).find("cardinalquartz") != std::string_view::npos,
+                    "native hybrid fuses names and plain body hits");
+                combined.insert(row.anchor);
+                urls.emplace(text(row.content.url));
+            }
+        } else if (row.type == PLANB_SEARCH_HYBRID_FINAL) {
+            final = row.filename_health.state == PLANB_SEARCH_HYBRID_COMPLETE &&
+                row.content_health.state == PLANB_SEARCH_HYBRID_COMPLETE;
+        }
+    }
+    require(final && rows.size() == 2 && combined == rows && urls.size() == 2,
+        "native root overlap and Recoll keep exactly two physical files with distinct URLs");
+
+    auto nested = start(502, u"outer.zip", "zipmarmalade");
+    rows.clear();
+    uint64_t member_anchor = 0;
+    for (auto event = nested.next(10000); event; event = nested.next(10000)) {
+        const auto row = event.info();
+        require(row.query_id == 502 && row.type != PLANB_SEARCH_HYBRID_ERROR,
+            "native hybrid nested event", row.status);
+        if (row.type != PLANB_SEARCH_HYBRID_INSERT)
+            continue;
+        rows.insert(row.anchor);
+        if (row.sources == PLANB_SEARCH_HYBRID_CONTENT) {
+            require(text(row.content.url).ends_with("/outer.zip") &&
+                text(row.content.ipath).find("inner.zip") != std::string_view::npos &&
+                text(row.content.ipath).find("first/entry.txt") != std::string_view::npos,
+                "native hybrid retains full nested URL and member path");
+            member_anchor = row.anchor;
+        }
+    }
+    require(rows.size() == 2 && rows.contains(member_anchor),
+        "native hybrid separates nested member from its physical archive");
+}
+
 void retrieval(const fs::path &root) {
     const auto bundle = root / L"relocated bundle";
     const auto docs = root / L"documents";
@@ -367,6 +441,7 @@ void retrieval(const fs::path &root) {
         text(nested_hit.ipath).find("first/entry.txt") != std::string_view::npos && text(nested_hit.mime_type) == "text/plain",
         "nested ZIP keeps the full member path");
 
+    hybrid_retrieval(docs, content);
     content.reset();
     require(text(result_hit(attachment, 0).ipath) == "pdf-member.txt", "results outlive the content profile");
 }

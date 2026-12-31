@@ -119,6 +119,47 @@ private:
     std::unique_ptr<planb_search_query, decltype(&planb_search_query_release)> handle_;
 };
 
+class hybrid_event {
+public:
+    [[nodiscard]] explicit operator bool() const noexcept { return bool(handle_); }
+
+    [[nodiscard]] planb_search_hybrid_event_info info() const {
+        planb_search_hybrid_event_info result{};
+        result.size = PLANB_SEARCH_HYBRID_EVENT_INFO_V1_SIZE;
+        detail::check(planb_search_hybrid_event_get(handle_.get(), &result));
+        return result;
+    }
+
+private:
+    friend class hybrid_query;
+    explicit hybrid_event(planb_search_hybrid_event *handle)
+        : handle_(handle, planb_search_hybrid_event_release) {}
+    std::unique_ptr<planb_search_hybrid_event, decltype(&planb_search_hybrid_event_release)> handle_;
+};
+
+class hybrid_query {
+public:
+    [[nodiscard]] static hybrid_query open(const planb_search_hybrid_options &options) {
+        planb_search_hybrid_query *result = nullptr;
+        detail::check(planb_search_hybrid_open(&options, &result));
+        return hybrid_query(result);
+    }
+
+    [[nodiscard]] planb_search_hybrid_query *get() const noexcept { return handle_.get(); }
+    void cancel() const noexcept { planb_search_hybrid_cancel(get()); }
+
+    [[nodiscard]] hybrid_event next(uint32_t timeout_ms) const {
+        planb_search_hybrid_event *result = nullptr;
+        detail::check(planb_search_hybrid_next(get(), timeout_ms, &result));
+        return hybrid_event(result);
+    }
+
+private:
+    explicit hybrid_query(planb_search_hybrid_query *handle)
+        : handle_(handle, planb_search_hybrid_release) {}
+    std::unique_ptr<planb_search_hybrid_query, decltype(&planb_search_hybrid_release)> handle_;
+};
+
 } // namespace planb::search
 
 #endif

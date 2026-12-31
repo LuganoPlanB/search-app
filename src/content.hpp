@@ -85,6 +85,7 @@ planb_search_status sync_windows(planb_search_content &content,
     planb_search_content_sync_info &out);
 std::optional<SyncState> load_sync_state(const planb_search_content &content);
 bool sync_hit_visible(const SyncState &state, std::string_view url);
+std::filesystem::path local_file_url_path(std::string_view url);
 planb_search_status apply_sync_batch(const planb_search_content &content,
     const std::vector<std::filesystem::path> &paths, bool remove, const planb_search_content_run &run,
     std::vector<bool> &succeeded);

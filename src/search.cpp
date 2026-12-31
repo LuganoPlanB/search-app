@@ -1,5 +1,7 @@
 #include <planb/search.h>
 
+#include "hybrid_sources.hpp"
+
 #include <libffssw.h>
 
 #include <algorithm>
@@ -21,7 +23,7 @@ static_assert(sizeof(planb_search_query_info) == PLANB_SEARCH_QUERY_INFO_V1_SIZE
 static_assert(sizeof(planb_search_hit) == 8);
 static_assert(FFSSW_ABI_VERSION == 2);
 
-constexpr uint64_t capabilities = PLANB_SEARCH_CAP_FOLDER
+constexpr uint64_t capabilities = PLANB_SEARCH_CAP_FOLDER | PLANB_SEARCH_CAP_HYBRID
 #ifdef PLANB_SEARCH_ENABLE_REGEX
     | PLANB_SEARCH_CAP_REGEX
 #endif
@@ -105,8 +107,7 @@ struct planb_search_engine {
 
 struct planb_search_root {
     std::shared_ptr<EngineState> state;
-    Index index;
-    planb_search_query_info info;
+    planb::hybrid::RootSnapshot snapshot;
 };
 
 struct planb_search_query {
@@ -183,22 +184,28 @@ planb_search_status planb_search_root_open(planb_search_engine *engine,
                 return provider_status(observed);
             const planb_search_query_info info{PLANB_SEARCH_QUERY_INFO_V1_SIZE, 0,
                 next_root_id.fetch_add(1, std::memory_order_relaxed), generation.generation, skipped};
-            *out = new planb_search_root{engine->state, std::move(owner), info};
+            auto path = planb::hybrid::canonical_root_path(input.path, input.path_units);
+            *out = new planb_search_root{engine->state, {std::move(owner), info, std::move(path)}};
         }
         return provider_status(result);
     });
 }
 
-planb_search_status planb_search_query_open(const planb_search_root *root,
-    const planb_search_query_options *options, planb_search_query **out) {
-    if (out)
-        *out = nullptr;
-    planb_search_query_options input;
-    if (!out || !root || !read_options(options, input))
-        return status(PLANB_SEARCH_INVALID_ARGUMENT);
-    if (root->state->closing.load())
+planb_search_status planb::hybrid::retain_root(const planb_search_root &root, RootSnapshot &out) {
+    if (root.state->closing.load())
         return status(PLANB_SEARCH_SHUTDOWN);
+    if (root.snapshot.absolute_path.empty())
+        return status(PLANB_SEARCH_IO_ERROR);
+    out = root.snapshot;
+    return status(PLANB_SEARCH_OK);
+}
 
+planb_search_status planb::hybrid::translate_provider(ffssw_status detail) noexcept {
+    return provider_status(detail);
+}
+
+planb_search_status planb::hybrid::open_cursor(const ffssw_index *index,
+    const planb_search_query_options &input, Cursor &out) {
     constexpr uint32_t known_flags = PLANB_SEARCH_QUERY_IGNORE_CASE |
         PLANB_SEARCH_QUERY_FILES_ONLY | PLANB_SEARCH_QUERY_DIRECTORIES_ONLY |
         PLANB_SEARCH_QUERY_FULL_PATH | PLANB_SEARCH_QUERY_WILDCARD | PLANB_SEARCH_QUERY_REGEX;
@@ -218,16 +225,30 @@ planb_search_status planb_search_query_open(const planb_search_root *root,
     const uint32_t mode = input.flags & PLANB_SEARCH_QUERY_IGNORE_CASE
         ? FFSSW_MATCH_IGNORE_CASE : FFSSW_MATCH_EXACT;
 
+    const ffssw_query_term term{input.text, input.text_units};
+    const ffssw_query_options backend_options{FFSSW_QUERY_OPTIONS_V1_SIZE, flags, mode, 0,
+        &term, 1, FFSSW_QUERY_AND, input.extension, input.extension_units};
+    ffssw_query *cursor = nullptr;
+    const auto result = ffssw_query_create_ex(index, &backend_options, &cursor);
+    out.reset(cursor);
+    return provider_status(result);
+}
+
+planb_search_status planb_search_query_open(const planb_search_root *root,
+    const planb_search_query_options *options, planb_search_query **out) {
+    if (out)
+        *out = nullptr;
+    planb_search_query_options input;
+    if (!out || !root || !read_options(options, input))
+        return status(PLANB_SEARCH_INVALID_ARGUMENT);
+    if (root->state->closing.load())
+        return status(PLANB_SEARCH_SHUTDOWN);
     return boundary([&] {
-        const ffssw_query_term term{input.text, input.text_units};
-        const ffssw_query_options backend_options{FFSSW_QUERY_OPTIONS_V1_SIZE, flags, mode, 0,
-            &term, 1, FFSSW_QUERY_AND, input.extension, input.extension_units};
-        ffssw_query *cursor = nullptr;
-        const auto result = ffssw_query_create_ex(root->index.get(), &backend_options, &cursor);
-        Cursor owner(cursor, ffssw_query_release);
-        if (result == FFSSW_OK)
-            *out = new planb_search_query{std::move(owner), root->info};
-        return provider_status(result);
+        Cursor cursor(nullptr, ffssw_query_release);
+        const auto result = planb::hybrid::open_cursor(root->snapshot.index.get(), input, cursor);
+        if (result.code == PLANB_SEARCH_OK)
+            *out = new planb_search_query{std::move(cursor), root->snapshot.info};
+        return result;
     });
 }
 

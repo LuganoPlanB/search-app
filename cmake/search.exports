@@ -25,6 +25,12 @@
         planb_search_content_results_count;
         planb_search_content_results_hit;
         planb_search_content_results_release;
+        planb_search_hybrid_open;
+        planb_search_hybrid_next;
+        planb_search_hybrid_cancel;
+        planb_search_hybrid_release;
+        planb_search_hybrid_event_get;
+        planb_search_hybrid_event_release;
     local:
         *;
 };

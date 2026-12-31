@@ -107,5 +107,23 @@ int main() {
     CHECK(pinned.name(hits[0].id) == u"CMakeCache.txt");
     CHECK(pinned.path(hits[0].id) == u"CMakeCache.txt");
     CHECK(pinned.next(buffer).empty());
+
+    const auto hybrid = [&] {
+        const auto owner = planb::search::engine::open(PLANB_SEARCH_CAP_HYBRID);
+        const auto source = planb::search::root::open(owner, folder);
+        const planb_search_hybrid_source selected{source.get(), nullptr};
+        const uint16_t name[] = {'C', 'M', 'a', 'k', 'e', 'C', 'a', 'c', 'h', 'e', '.', 't', 'x', 't'};
+        const planb_search_query_options literal{sizeof(literal), 0, name, std::size(name), nullptr, 0};
+        const planb_search_hybrid_options options{PLANB_SEARCH_HYBRID_OPTIONS_V1_SIZE,
+            1, 1, 0, 97, &selected, 1, &literal, nullptr};
+        return planb::search::hybrid_query::open(options);
+    }();
+    const auto hybrid_event = hybrid.next(5000);
+    const auto row = hybrid_event.info();
+    CHECK(row.type == PLANB_SEARCH_HYBRID_INSERT && row.query_id == 97 && row.exact_filename);
+    CHECK(row.sources == PLANB_SEARCH_HYBRID_FILENAME && row.anchor != 0);
+    CHECK(std::u16string(row.path, row.path + row.path_units) == u"CMakeCache.txt");
+    CHECK(hybrid.next(5000).info().type == PLANB_SEARCH_HYBRID_FINAL);
+    CHECK(!hybrid.next(0));
     return 0;
 }

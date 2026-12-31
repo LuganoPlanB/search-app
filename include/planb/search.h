@@ -49,6 +49,7 @@ typedef struct planb_search_status {
 
 #define PLANB_SEARCH_CAP_FOLDER UINT64_C(1)
 #define PLANB_SEARCH_CAP_REGEX UINT64_C(2)
+#define PLANB_SEARCH_CAP_HYBRID UINT64_C(4)
 #define PLANB_SEARCH_PATH_WINDOWS_UTF16 UINT32_C(1)
 #define PLANB_SEARCH_PATH_LINUX_ESCAPED_UTF16 UINT32_C(2)
 
@@ -317,6 +318,94 @@ PLANB_SEARCH_API size_t planb_search_content_results_count(
 PLANB_SEARCH_API planb_search_status planb_search_content_results_hit(
     const planb_search_content_results *results, size_t index, planb_search_content_hit *out);
 PLANB_SEARCH_API void planb_search_content_results_release(planb_search_content_results *results);
+
+typedef struct planb_search_hybrid_query planb_search_hybrid_query;
+typedef struct planb_search_hybrid_event planb_search_hybrid_event;
+
+typedef struct planb_search_hybrid_source {
+    const planb_search_root *root;
+    planb_search_content *content; /* Optional. Keep open until the query is released. */
+} planb_search_hybrid_source;
+
+#define PLANB_SEARCH_HYBRID_ROOTS_MAX UINT32_C(8)
+#define PLANB_SEARCH_HYBRID_LIMIT_MAX UINT32_C(256)
+#define PLANB_SEARCH_HYBRID_QUEUE_MAX UINT32_C(64)
+
+typedef struct planb_search_hybrid_options {
+    uint32_t size;
+    uint32_t limit_per_source;
+    uint32_t queue_capacity; /* Per provider, excluding the current provider page. */
+    uint32_t content_timeout_ms; /* Total Recoll budget, zero if content is disabled. */
+    uint64_t query_id; /* Caller-selected, nonzero. Returned on every event. */
+    const planb_search_hybrid_source *sources;
+    size_t source_count;
+    const planb_search_query_options *filename;
+    /* Optional. Set offset, limit and reserved to zero. */
+    const planb_search_content_query_options *content;
+} planb_search_hybrid_options;
+#define PLANB_SEARCH_HYBRID_OPTIONS_V1_SIZE UINT32_C(56)
+
+#define PLANB_SEARCH_HYBRID_INSERT UINT32_C(1)
+#define PLANB_SEARCH_HYBRID_ENRICH UINT32_C(2)
+#define PLANB_SEARCH_HYBRID_REORDER UINT32_C(3)
+#define PLANB_SEARCH_HYBRID_ERROR UINT32_C(4)
+#define PLANB_SEARCH_HYBRID_FINAL UINT32_C(5)
+#define PLANB_SEARCH_HYBRID_FILENAME UINT32_C(1)
+#define PLANB_SEARCH_HYBRID_CONTENT UINT32_C(2)
+
+#define PLANB_SEARCH_HYBRID_DISABLED UINT32_C(0)
+#define PLANB_SEARCH_HYBRID_RUNNING UINT32_C(1)
+#define PLANB_SEARCH_HYBRID_COMPLETE UINT32_C(2)
+#define PLANB_SEARCH_HYBRID_LIMITED UINT32_C(3)
+#define PLANB_SEARCH_HYBRID_FAILED UINT32_C(4)
+
+typedef struct planb_search_hybrid_health {
+    uint32_t state;
+    uint32_t candidates;
+    planb_search_status status; /* First provider error, or OK. */
+} planb_search_hybrid_health;
+
+/* Callback-free, caller-owned event. Positions are zero-based. INSERT supplies
+ * the current position. ENRICH updates the same row at its current position.
+ * REORDER moves it from previous_position to position. FINAL supplies health. */
+typedef struct planb_search_hybrid_event_info {
+    uint32_t size;
+    uint32_t type;
+    uint64_t query_id;
+    uint64_t anchor; /* Stable for the life of this query; zero for ERROR and FINAL. */
+    uint64_t root_id;
+    uint64_t generation;
+    uint32_t sources; /* Row source flags, or the provider reporting an error. */
+    uint32_t kind;
+    uint32_t position;
+    uint32_t previous_position;
+    uint32_t exact_filename;
+    uint32_t reserved;
+    planb_search_status status; /* Non-OK for ERROR. */
+    planb_search_hybrid_health filename_health;
+    planb_search_hybrid_health content_health;
+    const uint16_t *basename;
+    size_t basename_units;
+    const uint16_t *path; /* Root-relative. */
+    size_t path_units;
+    planb_search_content_hit content; /* Borrowed metadata; URL is NULL if absent. */
+} planb_search_hybrid_event_info;
+#define PLANB_SEARCH_HYBRID_EVENT_INFO_V1_SIZE UINT32_C(272)
+
+/* Root snapshots and option text are retained by the query. A PARTIAL root
+ * can supply results and reports its coverage in the event stream. */
+PLANB_SEARCH_API planb_search_status planb_search_hybrid_open(
+    const planb_search_hybrid_options *options, planb_search_hybrid_query **out);
+/* Single reader. Zero timeout polls. OK with NULL after FINAL means EOF. */
+PLANB_SEARCH_API planb_search_status planb_search_hybrid_next(planb_search_hybrid_query *query,
+    uint32_t timeout_ms, planb_search_hybrid_event **out);
+/* Permanent cancellation. May overlap next; wait for API calls before release. */
+PLANB_SEARCH_API void planb_search_hybrid_cancel(planb_search_hybrid_query *query);
+PLANB_SEARCH_API void planb_search_hybrid_release(planb_search_hybrid_query *query);
+/* Event views stay valid until event release, including after query release. */
+PLANB_SEARCH_API planb_search_status planb_search_hybrid_event_get(
+    const planb_search_hybrid_event *event, planb_search_hybrid_event_info *out);
+PLANB_SEARCH_API void planb_search_hybrid_event_release(planb_search_hybrid_event *event);
 
 #ifdef __cplusplus
 }
