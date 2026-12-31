@@ -15,5 +15,7 @@ void validate_manifest(const ModelManifest& manifest);
                                                            std::stop_token stop);
 void check_stop(std::stop_token stop);
 void verify_file(const std::filesystem::path& file, const ModelFile& expected, std::stop_token stop);
+[[nodiscard]] std::vector<unsigned char> read_verified_file(const std::filesystem::path& file,
+                                                           const ModelFile& expected, std::stop_token stop);
 
 } // namespace planb::llm::detail

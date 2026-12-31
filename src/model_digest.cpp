@@ -4,6 +4,7 @@
 #include <array>
 #include <fstream>
 #include <memory>
+#include <span>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -88,9 +89,8 @@ private:
 
 #endif
 
-} // namespace
-
-void verify_file(const std::filesystem::path& file, const ModelFile& expected, std::stop_token stop) {
+void read_and_verify(const std::filesystem::path& file, const ModelFile& expected, std::stop_token stop,
+                     std::span<unsigned char> output) {
     check_stop(stop);
     std::error_code error;
     if (!std::filesystem::is_regular_file(file, error) || error ||
@@ -107,9 +107,10 @@ void verify_file(const std::filesystem::path& file, const ModelFile& expected, s
     while (remaining != 0) {
         check_stop(stop);
         const auto count = std::min<std::uint64_t>(remaining, buffer.size());
-        if (!input.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(count)))
+        auto* bytes = output.empty() ? buffer.data() : output.data() + (expected.bytes - remaining);
+        if (!input.read(reinterpret_cast<char*>(bytes), static_cast<std::streamsize>(count)))
             throw ModelError(ModelErrorCode::integrity, "Model file ended before its pinned size.");
-        hash.add(buffer.data(), static_cast<std::size_t>(count));
+        hash.add(bytes, static_cast<std::size_t>(count));
         remaining -= count;
     }
     if (input.peek() != std::char_traits<char>::eof() || input.bad())
@@ -122,6 +123,22 @@ void verify_file(const std::filesystem::path& file, const ModelFile& expected, s
             throw ModelError(ModelErrorCode::integrity, "Model file SHA-256 mismatch.");
     }
     check_stop(stop);
+}
+
+} // namespace
+
+void verify_file(const std::filesystem::path& file, const ModelFile& expected, std::stop_token stop) {
+    read_and_verify(file, expected, stop, {});
+}
+
+std::vector<unsigned char> read_verified_file(const std::filesystem::path& file,
+                                              const ModelFile& expected, std::stop_token stop) {
+    if (expected.bytes > std::vector<unsigned char>().max_size())
+        throw ModelError(ModelErrorCode::storage, "Pinned model is too large to load.");
+    check_stop(stop);
+    std::vector<unsigned char> bytes(static_cast<std::size_t>(expected.bytes));
+    read_and_verify(file, expected, stop, bytes);
+    return bytes;
 }
 
 } // namespace planb::llm::detail

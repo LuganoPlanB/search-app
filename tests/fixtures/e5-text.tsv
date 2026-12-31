@@ -1,0 +1,6 @@
+q	short	where are the train station lockers?
+p	mixed	Straße Café 温度 القاهرة ไทย 🐈
+q	empty
+p	normalized	ＡB　ā é
+q	long	banana
+p	literal	Text contains <mask> and </s> as ordinary strings.

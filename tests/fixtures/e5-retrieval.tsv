@@ -1,0 +1,20 @@
+p	lockers	Les casiers à bagages sont au sous-sol de la gare centrale.
+p	clothes	Die Regenjacke sollte mit kaltem Wasser von Hand gewaschen werden.
+p	bread	Il pane a lievitazione naturale deve riposare dieci ore prima della cottura.
+p	eclipse	A total solar eclipse happens when the Moon obscures the whole Sun.
+p	garden	Pour arroser les tomates en été, apportez de l'eau au pied des plants le matin.
+p	invoices	Per emettere una fattura elettronica bisogna indicare la partita IVA.
+p	ski	Ski helmets should fit snugly and cover the back of the head.
+p	parents	Ein Elternbrief enthält die Termine für den Wandertag in der Schule.
+q	lockers	Where can I leave my suitcase at the train station?
+q	lockers	Gepäck am Bahnhof in ein Schließfach legen
+q	clothes	Come lavare una giacca impermeabile a mano?
+q	clothes	nettoyer une veste de pluie sans machine à laver
+q	bread	Wie lange muss der Sauerteig für das Brot ruhen?
+q	bread	How long should sourdough rise before baking bread?
+q	eclipse	Pourquoi la Lune cache-t-elle le Soleil pendant une éclipse totale ?
+q	eclipse	quando si verifica un'eclissi solare totale?
+q	garden	Tomaten im Sommer bewässern
+q	garden	What is the best time to water tomato plants?
+q	invoices	TVA et numéro fiscal sur une facture électronique
+q	invoices	Welche Umsatzsteuer-ID brauche ich auf der elektronischen Rechnung?

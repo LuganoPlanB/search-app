@@ -1,4 +1,5 @@
-add_library(planb-llm STATIC src/models.cpp src/model_digest.cpp src/model_install.cpp)
+add_library(planb-llm STATIC src/models.cpp src/model_digest.cpp src/model_install.cpp
+    src/llm_embed.cpp src/llm_rerank.cpp)
 add_library(PlanB::LLM ALIAS planb-llm)
 target_compile_features(planb-llm PUBLIC cxx_std_20)
 target_include_directories(planb-llm PUBLIC
@@ -19,9 +20,11 @@ else()
 endif()
 
 set(llm_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/PlanBLLM")
+include(cmake/llm-cpu.cmake)
 install(TARGETS planb-llm EXPORT PlanBLLMTargets)
-install(FILES include/planb/models.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/planb")
-install(FILES docs/model-storage.md DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-llm")
+install(FILES include/planb/models.hpp include/planb/llm.h include/planb/llm.hpp
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/planb")
+install(FILES docs/model-storage.md docs/cpu-inference.md DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-llm")
 install(EXPORT PlanBLLMTargets NAMESPACE PlanB:: DESTINATION "${llm_package_dir}")
 configure_package_config_file(cmake/PlanBLLMConfig.cmake.in
     "${CMAKE_CURRENT_BINARY_DIR}/PlanBLLMConfig.cmake" INSTALL_DESTINATION "${llm_package_dir}")
@@ -31,6 +34,13 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PlanBLLMConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/PlanBLLMConfigVersion.cmake" DESTINATION "${llm_package_dir}")
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(planb_llm_c_test tests/llm_c_api.c)
+    target_compile_features(planb_llm_c_test PRIVATE c_std_11)
+    target_link_libraries(planb_llm_c_test PRIVATE PlanB::LLM)
+    set_target_properties(planb_llm_c_test PROPERTIES C_EXTENSIONS OFF)
+    add_test(NAME llm.c-api COMMAND planb_llm_c_test)
+    set_tests_properties(llm.c-api PROPERTIES TIMEOUT 20)
+
     add_executable(planb_model_tests tests/models.cpp)
     target_link_libraries(planb_model_tests PRIVATE PlanB::LLM)
     set_target_properties(planb_model_tests PROPERTIES CXX_EXTENSIONS OFF)

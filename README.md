@@ -5,10 +5,12 @@ C or C++ clients to the installed `PlanB::Search` target. Use
 `<planb/search.h>` from C or `<planb/search.hpp>` for C++20 RAII handles.
 See [the API contract](docs/search-api.md).
 
-`libplanb-llm` verifies and resolves shared local model files. Link C++ clients
-to the installed `PlanB::LLM` target. The Linux build requires OpenSSL Crypto
-development files. Use `-DPLANB_BUILD_SEARCH=OFF` for a standalone LLM library
-build without the libffssw archive. See [shared model storage](docs/model-storage.md).
+`libplanb-llm` verifies shared model files and provides offline CPU embeddings
+and passage reranking. Link C or C++ clients to the installed `PlanB::LLM`
+target. The Linux build requires OpenSSL Crypto development files. Use
+`-DPLANB_BUILD_SEARCH=OFF` for a standalone LLM library build without the
+libffssw archive. See [shared model storage](docs/model-storage.md) and
+[CPU inference setup](docs/cpu-inference.md).
 
 ## Build and install
 

@@ -1,0 +1,11 @@
+#pragma once
+
+#include <cstdint>
+
+namespace planb::llm::detail {
+
+inline constexpr char ort_runtime_version[] = "1.22.1";
+inline constexpr uint64_t ort_runtime_bytes = @ort_size@;
+inline constexpr char ort_runtime_digest[] = "@ort_digest@";
+
+} // namespace planb::llm::detail
