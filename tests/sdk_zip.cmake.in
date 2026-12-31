@@ -1,0 +1,117 @@
+set(sdk_build [==[@CMAKE_CURRENT_BINARY_DIR@]==])
+string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef serial)
+set(work "${sdk_build}/sdk-zip-tests/${serial}")
+set(extraction "${work}/extracted")
+set(prefix "${work}/relocated SDK")
+set(basename "@planb_sdk_zip_name@.zip")
+set(config_args)
+set(test_config_args)
+if(config)
+    set(config_args -C "${config}")
+    set(test_config_args --config "${config}")
+endif()
+
+execute_process(COMMAND "@CMAKE_CPACK_COMMAND@" --config "${sdk_build}/CPackConfig.cmake"
+    ${config_args} -B "${work}/distribution"
+    COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+file(SHA256 "${work}/distribution/${basename}" zip_digest)
+file(STRINGS "${work}/distribution/${basename}.sha256" zip_checksum LIMIT_COUNT 1)
+if(NOT zip_checksum STREQUAL "${zip_digest}  ${basename}")
+    message(FATAL_ERROR "ZIP SHA-256 disagrees with its sidecar")
+endif()
+file(MAKE_DIRECTORY "${extraction}")
+execute_process(COMMAND "@CMAKE_COMMAND@" -E tar xf "${work}/distribution/${basename}"
+    WORKING_DIRECTORY "${extraction}" COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+file(RENAME "${extraction}" "${prefix}")
+file(STRINGS "${prefix}/manifest.lock" locked_files REGEX "^[0-9a-f]+  ")
+foreach(line IN LISTS locked_files)
+    string(REGEX REPLACE "^[a-f0-9]+  " "" path "${line}")
+    file(SHA256 "${prefix}/${path}" digest)
+    if(NOT line STREQUAL "${digest}  ${path}")
+        message(FATAL_ERROR "Extracted SDK file failed its locked SHA-256: ${path}")
+    endif()
+endforeach()
+file(STRINGS "${prefix}/manifest.lock" locked_links REGEX "^link ")
+foreach(line IN LISTS locked_links)
+    if(NOT line MATCHES "^link (.+) -> (.+)$")
+        message(FATAL_ERROR "Malformed SDK symlink entry: ${line}")
+    endif()
+    set(path "${prefix}/${CMAKE_MATCH_1}")
+    set(expected "${CMAKE_MATCH_2}")
+    file(READ_SYMLINK "${path}" actual)
+    if(NOT actual STREQUAL expected)
+        message(FATAL_ERROR "Extracted SDK symlink targets ${actual} instead of ${expected}: ${path}")
+    endif()
+endforeach()
+file(GLOB_RECURSE extracted RELATIVE "${prefix}" LIST_DIRECTORIES false "${prefix}/*")
+list(LENGTH extracted extracted_count)
+list(LENGTH locked_files file_count)
+list(LENGTH locked_links link_count)
+math(EXPR locked_count "${file_count} + ${link_count} + 1")
+if(NOT locked_count EQUAL extracted_count OR file_count LESS 1)
+    message(FATAL_ERROR "The package lock does not account for every extracted file")
+endif()
+file(READ "${prefix}/sbom.spdx.json" sbom)
+string(JSON spdx_version GET "${sbom}" spdxVersion)
+string(JSON component_count LENGTH "${sbom}" packages)
+if(NOT spdx_version STREQUAL "SPDX-2.3" OR component_count LESS 3)
+    message(FATAL_ERROR "SDK has an invalid or incomplete SPDX component inventory")
+endif()
+
+set(generator_args -G "@CMAKE_GENERATOR@")
+if(NOT "@CMAKE_GENERATOR_PLATFORM@" STREQUAL "")
+    list(APPEND generator_args -A "@CMAKE_GENERATOR_PLATFORM@")
+endif()
+if(NOT "@CMAKE_GENERATOR_TOOLSET@" STREQUAL "")
+    list(APPEND generator_args -T "@CMAKE_GENERATOR_TOOLSET@")
+endif()
+set(ai_args)
+if(NOT [==[@PLANB_LLM_BOTPSY_TEST_MODEL@]==] STREQUAL "")
+    list(APPEND ai_args "-DPLANB_EXAMPLE_BOTPSY=ON"
+        [==[-DPLANB_EXAMPLE_BOTPSY_MODEL=@PLANB_LLM_BOTPSY_TEST_MODEL@]==])
+endif()
+execute_process(COMMAND "@CMAKE_COMMAND@" -S "${prefix}/@CMAKE_INSTALL_DATADIR@/planb-search/examples"
+    -B "${work}/consumer" ${generator_args} ${ai_args}
+    "-DCMAKE_C_COMPILER=@CMAKE_C_COMPILER@" "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@"
+    "-DCMAKE_C_COMPILER_LAUNCHER=@CMAKE_C_COMPILER_LAUNCHER@"
+    "-DCMAKE_CXX_COMPILER_LAUNCHER=@CMAKE_CXX_COMPILER_LAUNCHER@"
+    "-DCMAKE_BUILD_TYPE=@CMAKE_BUILD_TYPE@"
+    "-DCMAKE_PREFIX_PATH=${prefix}"
+    COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "@CMAKE_COMMAND@" --build "${work}/consumer" ${test_config_args}
+    COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "@CMAKE_CTEST_COMMAND@" --test-dir "${work}/consumer" ${config_args}
+    --no-tests=error --output-on-failure --verbose --output-junit "${work}/consumer.xml"
+    COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+
+set(distribution_args ${generator_args}
+    "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@"
+    "-DCMAKE_CXX_COMPILER_LAUNCHER=@CMAKE_CXX_COMPILER_LAUNCHER@"
+    "-DCMAKE_BUILD_TYPE=@CMAKE_BUILD_TYPE@"
+    "-DCMAKE_PREFIX_PATH=${prefix}")
+set(distribution_source [==[@CMAKE_CURRENT_SOURCE_DIR@/tests/distribution]==])
+execute_process(COMMAND "@CMAKE_COMMAND@" -S "${distribution_source}" -B "${work}/downstream"
+    ${distribution_args} "-DPLANB_TEST_RUNTIME=${prefix}/@ort_install_dir@/@ort_binary@"
+    [==[-DPLANB_TEST_MODEL=@PLANB_LLM_E5_INT8_TEST_MODEL@]==]
+    "-DPLANB_TEST_HOST_ORT=$ENV{PLANB_TEST_HOST_ORT}"
+    "-DPLANB_TEST_HOST_ORT_INCLUDE=$ENV{PLANB_TEST_HOST_ORT_INCLUDE}"
+    COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "@CMAKE_COMMAND@" --build "${work}/downstream" ${test_config_args}
+    COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+file(MAKE_DIRECTORY "${work}/home")
+execute_process(COMMAND "@CMAKE_COMMAND@" -E env "HOME=${work}/home" "USERPROFILE=${work}/home"
+    "LOCALAPPDATA=${work}/home" "XDG_DATA_HOME=${work}/home" "HF_HOME=${work}/home"
+    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+    "@CMAKE_CTEST_COMMAND@" --test-dir "${work}/downstream" ${config_args}
+    --no-tests=error --output-on-failure --verbose --output-junit "${work}/downstream.xml"
+    COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
+foreach(version IN ITEMS 0.0.9 0.2.0)
+    execute_process(COMMAND "@CMAKE_COMMAND@" -S "${distribution_source}" -B "${work}/version-${version}"
+        ${distribution_args} "-DPLANB_PACKAGE_VERSION=${version}"
+        RESULT_VARIABLE code OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr COMMAND_ECHO STDOUT)
+    if(code EQUAL 0 OR NOT stderr MATCHES "matches requested version"
+        OR NOT stderr MATCHES "PlanBSearchConfig.cmake, version: 0\\.1\\.0")
+        message(FATAL_ERROR "Expected exact-version refusal for ${version}: ${stdout}\n${stderr}")
+    endif()
+    message(STATUS "Rejected unavailable exact SDK version ${version}")
+endforeach()

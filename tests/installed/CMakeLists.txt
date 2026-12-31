@@ -44,7 +44,7 @@ target_link_libraries(installed_cpp PRIVATE PlanB::Search)
 add_test(NAME sdk.installed-cpp COMMAND installed_cpp)
 
 # Manual production acceptance. The regular installed test suite uses no speech weights.
-add_executable(installed_media_production EXCLUDE_FROM_ALL media_production.cpp)
+add_executable(installed_media_production EXCLUDE_FROM_ALL ../../examples/sdk/media.cpp)
 target_compile_features(installed_media_production PRIVATE cxx_std_20)
 target_link_libraries(installed_media_production PRIVATE PlanB::Search)
 set_target_properties(installed_media_production PROPERTIES CXX_EXTENSIONS OFF)

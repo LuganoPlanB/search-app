@@ -3,7 +3,8 @@
 `libplanb-search` exposes a C ABI for local name and path search. Link external
 C or C++ clients to the installed `PlanB::Search` target. Use
 `<planb/search.h>` from C or `<planb/search.hpp>` for C++20 RAII handles.
-See [the API contract](docs/search-api.md).
+See [the API contract](docs/search-api.md) and [the portable ZIP and external
+client guide](docs/sdk-package.md).
 
 `libplanb-llm` verifies shared model files and provides offline CPU embeddings
 and passage reranking. Link C or C++ clients to the installed `PlanB::LLM`

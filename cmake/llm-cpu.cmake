@@ -21,10 +21,10 @@ function(planb_verify_cpu_archive archive expected)
     endif()
 endfunction()
 
-planb_verify_cpu_archive("${PLANB_LLM_ONNXRUNTIME_PACKAGE}"
-    7b091e012dcfef2f9cc965f2252041101b1840c748ffbc1c18ba047bd6508b1c)
-planb_verify_cpu_archive("${PLANB_LLM_SENTENCEPIECE_ARCHIVE}"
-    8138cec27c2f2282f4a34d9a016e3374cd40e5c6e9cb335063db66a0a3b71fad)
+set(ort_archive_sha256 7b091e012dcfef2f9cc965f2252041101b1840c748ffbc1c18ba047bd6508b1c)
+set(spm_archive_sha256 8138cec27c2f2282f4a34d9a016e3374cd40e5c6e9cb335063db66a0a3b71fad)
+planb_verify_cpu_archive("${PLANB_LLM_ONNXRUNTIME_PACKAGE}" "${ort_archive_sha256}")
+planb_verify_cpu_archive("${PLANB_LLM_SENTENCEPIECE_ARCHIVE}" "${spm_archive_sha256}")
 
 if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID)
     set(cpu_arch "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")

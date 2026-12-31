@@ -1,0 +1,56 @@
+# Included by the ZIP staging script after collecting the installed payload.
+set(packages "")
+set(relationships [=[{"spdxElementId":"SPDXRef-DOCUMENT","relationshipType":"DESCRIBES","relatedSpdxElement":"SPDXRef-Search"}]=])
+
+function(sdk_component id name version license owner relationship)
+    set(entry "{\"SPDXID\":\"SPDXRef-${id}\",\"name\":\"${name}\",\"versionInfo\":\"${version}\",\"downloadLocation\":\"NOASSERTION\",\"filesAnalyzed\":false,\"licenseConcluded\":\"NOASSERTION\",\"licenseDeclared\":\"${license}\",\"copyrightText\":\"NOASSERTION\"}")
+    if(packages)
+        string(APPEND packages ",\n    ")
+    endif()
+    string(APPEND packages "${entry}")
+    set(packages "${packages}" PARENT_SCOPE)
+    if(owner)
+        string(APPEND relationships ",\n    {\"spdxElementId\":\"SPDXRef-${owner}\",\"relationshipType\":\"${relationship}\",\"relatedSpdxElement\":\"SPDXRef-${id}\"}")
+        set(relationships "${relationships}" PARENT_SCOPE)
+    endif()
+endfunction()
+
+sdk_component(Search planb-search "@PROJECT_VERSION@" NOASSERTION "" "")
+sdk_component(LLM planb-llm "@PROJECT_VERSION@" NOASSERTION Search STATIC_LINK)
+sdk_component(FFSSW libffssw "@PLANB_FFSSW_VERSION@ (@PLANB_FFSSW_REVISION@)" GPL-3.0-or-later Search DYNAMIC_LINK)
+if(NOT "@ort_digest@" STREQUAL "")
+    sdk_component(ORT onnxruntime "1.22.1 (@ort_digest@)" MIT LLM DYNAMIC_LINK)
+    sdk_component(SentencePiece sentencepiece 0.2.1 Apache-2.0 LLM STATIC_LINK)
+    sdk_component(Abseil abseil "embedded in sentencepiece 0.2.1" Apache-2.0 SentencePiece CONTAINS)
+    sdk_component(Darts darts-clone "embedded in sentencepiece 0.2.1" BSD-3-Clause SentencePiece CONTAINS)
+    sdk_component(Protobuf protobuf-lite "embedded in sentencepiece 0.2.1" BSD-3-Clause SentencePiece CONTAINS)
+    sdk_component(Esaxx esaxx "embedded in sentencepiece 0.2.1" MIT SentencePiece CONTAINS)
+endif()
+if(NOT "@llama_sha256@" STREQUAL "")
+    sdk_component(Llama llama.cpp "b12169 (3ed7284f2d9e22b2d1a7d05c1416c00c5a9f0bc7)" MIT LLM STATIC_LINK)
+    sdk_component(GGML ggml "embedded in llama.cpp b12169" MIT Llama CONTAINS)
+endif()
+if("@sdk_system@" STREQUAL "linux")
+    sdk_component(OpenSSL "OpenSSL Crypto (host)" "@OPENSSL_VERSION@" NOASSERTION LLM DYNAMIC_LINK)
+else()
+    sdk_component(VCRuntime "Microsoft Visual C++ runtime (host)" "v14" NOASSERTION Search DEPENDS_ON)
+endif()
+
+string(TIMESTAMP created "%Y-%m-%dT%H:%M:%SZ" UTC)
+set(document "{
+  \"spdxVersion\": \"SPDX-2.3\",
+  \"dataLicense\": \"CC0-1.0\",
+  \"SPDXID\": \"SPDXRef-DOCUMENT\",
+  \"name\": \"@planb_sdk_zip_name@\",
+  \"documentNamespace\": \"https://plan-b.foundation/spdx/planb-search-sdk/__DOCUMENT_ID__\",
+  \"creationInfo\": {\"created\": \"${created}\", \"creators\": [\"Tool: PlanBSearch-CMake-packaging\"]},
+  \"packages\": [
+    ${packages}
+  ],
+  \"relationships\": [
+    ${relationships}
+  ]
+}\n")
+string(SHA256 document_id "${sdk_payload_id}\n${document}")
+string(REPLACE "__DOCUMENT_ID__" "${document_id}" document "${document}")
+file(WRITE "${root}/sbom.spdx.json" "${document}")

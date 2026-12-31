@@ -95,8 +95,20 @@ write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigV
     COMPATIBILITY SameMinorVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigVersion.cmake" DESTINATION "${package_dir}")
+install(FILES examples/sdk/CMakeLists.txt examples/sdk/engine.c examples/sdk/filters.cpp
+    examples/sdk/media.cpp examples/sdk/reload.cpp
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search/examples")
+install(FILES docs/sdk-package.md docs/sdk-distribution.md
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
+
+include(cmake/sdk-zip.cmake)
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    configure_file(tests/sdk_zip.cmake.in tests/sdk_zip.cmake @ONLY)
+    add_test(NAME sdk.zip-examples COMMAND "${CMAKE_COMMAND}"
+        "-Dconfig=$<CONFIG>" -P "${CMAKE_CURRENT_BINARY_DIR}/tests/sdk_zip.cmake")
+    set_tests_properties(sdk.zip-examples PROPERTIES TIMEOUT 150)
+
     add_executable(search_media_tests tests/search_media.cpp src/media_job.cpp)
     target_include_directories(search_media_tests PRIVATE src)
     target_link_libraries(search_media_tests PRIVATE PlanB::Search ${search_dependencies})
