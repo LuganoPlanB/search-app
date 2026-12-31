@@ -125,6 +125,69 @@ void progressive() {
     require(stream.next(0, empty).code == PLANB_SEARCH_OK && !empty, "final followed by EOF");
 }
 
+void ai_progressive() {
+    Gate semantic;
+    Gate ranking;
+    {
+        Progressive stream(42, 4, u"exact", 0);
+        stream.start([](Progressive::Writer &writer) {
+            static_cast<void>(writer.send(make_hit(u"exact", 1)));
+        }, {}, [&](Progressive::Writer &writer) {
+            const Progressive::Writer::Interrupt interrupt(writer, Gate::interrupt, &semantic);
+            semantic.hold();
+            auto hit = make_hit(u"other", 1);
+            hit.semantic = SemanticMatch{"/fixture/other", {}, "rev", "passage"};
+            static_cast<void>(writer.send(std::move(hit)));
+        }, [&](const std::vector<std::string> &passages, std::vector<float> &scores, Progressive::Writer &writer) {
+            const Progressive::Writer::Interrupt interrupt(writer, Gate::interrupt, &ranking);
+            ranking.hold();
+            scores.assign(passages.size(), 1);
+            return planb_search_status{};
+        }, 12);
+        require(semantic.entered(), "semantic worker reached its hold point");
+        const auto first = next(stream);
+        require(first->info.exact_filename && first->info.position == 0 &&
+            first->info.sources == filename_source, "exact name arrives while semantic inference is held");
+        semantic.release();
+        const auto passage = next(stream);
+        require(passage->info.position == 1 && passage->info.sources == semantic_source &&
+            passage->semantic && passage->semantic->passage == "passage", "semantic-only row appends after exact name");
+        std::unique_ptr<planb_search_hybrid_event> empty;
+        require(stream.next(20, empty).code == PLANB_SEARCH_TIMED_OUT && !empty && ranking.entered(),
+            "reranking starts on a worker and never blocks polling beyond the requested timeout");
+        stream.cancel();
+        require(stream.next(0, empty).code == PLANB_SEARCH_CANCELLED && !empty,
+            "an in-flight reranker cannot deliver stale rows after query cancellation");
+    }
+    require(!semantic.expired() && !ranking.expired(), "shutdown releases and joins both held AI workers");
+}
+
+void queued_access() {
+    for (size_t lane = 0; lane < 3; ++lane) {
+        std::promise<void> committed;
+        auto queued = committed.get_future();
+        std::atomic<bool> authorized = true;
+        std::array<Progressive::Source, 3> sources;
+        sources[lane] = [&](Progressive::Writer &writer) {
+            auto hit = make_hit(u"deny-after-enqueue", 1);
+            if (lane == 1)
+                hit.content = ContentMatch{"file:///fixture/deny-after-enqueue", {}, "text/plain", {}, {}, "text"};
+            if (lane == 2)
+                hit.semantic = SemanticMatch{"/fixture/deny-after-enqueue", {}, "v1", "semantic text"};
+            require(writer.send(std::move(hit)), "provider queued its result");
+            committed.set_value();
+        };
+        Progressive stream(43 + lane, 1, {}, 0);
+        stream.start(std::move(sources[0]), std::move(sources[1]), std::move(sources[2]), {}, 0,
+            [&](const Occurrence &, uint32_t) { return authorized.load(); });
+        require(queued.wait_for(3s) == std::future_status::ready, "revocation starts after packet is queued");
+        authorized = false;
+        const auto final = next(stream);
+        require(final->info.type == PLANB_SEARCH_HYBRID_FINAL && final->path.empty() &&
+            !final->content && !final->semantic, "revoked packet cannot disclose results on any lane");
+    }
+}
+
 void cancellation() {
     Gate provider;
     std::promise<void> saturated;
@@ -404,6 +467,10 @@ int main(int argc, char **argv) {
         const std::string_view mode(argv[1]);
         if (mode == "progressive")
             progressive();
+        else if (mode == "ai-progressive")
+            ai_progressive();
+        else if (mode == "queued-access")
+            queued_access();
         else if (mode == "cancellation")
             cancellation();
         else if (mode == "names")

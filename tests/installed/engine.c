@@ -1,4 +1,6 @@
 #include <planb/search.h>
+#include <planb/semantic.h>
+#include <planb/predicates.h>
 
 #include <stdio.h>
 
@@ -72,5 +74,18 @@ int main(void) {
     planb_search_hybrid_cancel(hybrid);
     planb_search_hybrid_release(hybrid);
     planb_search_hybrid_event_release(event);
+    planb_search_semantic *semantic = NULL;
+    CHECK(planb_search_semantic_open(NULL, NULL, &semantic).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(!semantic);
+    planb_search_semantic_release(semantic);
+    CHECK(planb_search_semantic_purge_directory(NULL).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(planb_search_hybrid_open_ai(NULL, NULL, &hybrid).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(planb_search_hybrid_open_joint(NULL, NULL, &hybrid).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(planb_search_hybrid_event_get_ai(NULL, NULL).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    planb_search_predicates *predicates = NULL;
+    CHECK(planb_search_predicates_prepare(NULL, &predicates).code == PLANB_SEARCH_INVALID_ARGUMENT && !predicates);
+    CHECK(planb_search_predicates_preview(NULL, NULL).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(planb_search_hybrid_open_predicates(NULL, NULL, NULL, &hybrid).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    planb_search_predicates_release(predicates);
     return 0;
 }

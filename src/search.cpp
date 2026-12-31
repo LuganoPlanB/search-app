@@ -172,6 +172,13 @@ planb_search_status planb_search_root_open(planb_search_engine *engine,
     if (input.kind != PLANB_SEARCH_ROOT_FOLDER)
         return status(PLANB_SEARCH_UNSUPPORTED);
     return boundary([&] {
+        std::u16string path;
+        std::optional<planb::hybrid::SourceIdentity> identity;
+        if (input.path && input.path_units && input.path_units <= FFSSW_QUERY_MAX_TERM_UNITS &&
+            std::find(input.path, input.path + input.path_units, 0) == input.path + input.path_units) {
+            path = planb::hybrid::canonical_root_path(input.path, input.path_units);
+            identity = planb::hybrid::capture_root_identity(path);
+        }
         ffssw_index *index = nullptr;
         uint64_t skipped = 0;
         const auto result = ffssw_open_folder(input.path, input.path_units, input.cancel,
@@ -184,8 +191,10 @@ planb_search_status planb_search_root_open(planb_search_engine *engine,
                 return provider_status(observed);
             const planb_search_query_info info{PLANB_SEARCH_QUERY_INFO_V1_SIZE, 0,
                 next_root_id.fetch_add(1, std::memory_order_relaxed), generation.generation, skipped};
-            auto path = planb::hybrid::canonical_root_path(input.path, input.path_units);
-            *out = new planb_search_root{engine->state, {std::move(owner), info, std::move(path)}};
+            if (identity != planb::hybrid::capture_root_identity(path))
+                identity.reset();
+            *out = new planb_search_root{engine->state,
+                {std::move(owner), info, std::move(path), identity}};
         }
         return provider_status(result);
     });

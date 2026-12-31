@@ -1,8 +1,9 @@
 #pragma once
 
-#include <planb/search.h>
+#include <planb/semantic.h>
 
 #include <compare>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -31,9 +32,7 @@ struct Occurrence {
 struct HitKey {
     std::u16string absolute_path;
     SourceIdentity identity;
-    // Both strings are empty for the physical row. Nested rows retain both.
-    std::string member_url;
-    std::string member_path;
+    std::string member_path; // Empty for the physical row.
     auto operator<=>(const HitKey &) const = default;
 };
 
@@ -51,6 +50,20 @@ struct ContentMatch {
 
 inline constexpr uint32_t filename_source = 1;
 inline constexpr uint32_t content_source = 2;
+inline constexpr uint32_t semantic_source = PLANB_SEARCH_HYBRID_SEMANTIC;
+inline constexpr uint32_t rerank_source = PLANB_SEARCH_HYBRID_RERANK;
+
+struct SemanticMatch {
+    std::string path;
+    std::string member;
+    std::string revision;
+    std::string passage;
+    uint64_t start_byte = 0;
+    float similarity = 0;
+    std::function<bool()> current;
+};
+
+using OccurrenceAccess = std::function<bool(const Occurrence &, uint32_t)>;
 
 [[nodiscard]] bool literal_filename_query(uint32_t flags) noexcept;
 [[nodiscard]] bool exact_filename_match(std::u16string_view name, std::u16string_view term,
@@ -62,6 +75,7 @@ struct Hit {
     uint32_t kind;
     uint32_t rank; // Stable, one-based ordinal assigned by the adapter.
     std::optional<ContentMatch> content; // Absent for ffssw filename hits.
+    std::optional<SemanticMatch> semantic;
 };
 
 struct Row {
@@ -73,9 +87,12 @@ struct Row {
     uint32_t filename_rank = 0;
     uint32_t content_rank = 0;
     std::optional<ContentMatch> content;
+    uint32_t semantic_rank = 0;
+    std::optional<SemanticMatch> semantic;
 
     [[nodiscard]] uint32_t sources() const noexcept {
-        return (filename_rank ? filename_source : 0) | (content_rank ? content_source : 0);
+        return (filename_rank ? filename_source : 0) | (content_rank ? content_source : 0) |
+            (semantic_rank ? semantic_source : 0);
     }
 };
 
@@ -93,7 +110,7 @@ public:
 
     // Providers resolve hits to their pinned inventory before feeding this
     // merger. One query accepts only one generation for each root opening.
-    [[nodiscard]] std::optional<Update> offer(Hit hit);
+    [[nodiscard]] std::optional<Update> offer(Hit hit, const OccurrenceAccess &access = {});
     [[nodiscard]] std::vector<const Entry *> ordered() const;
 
 private:

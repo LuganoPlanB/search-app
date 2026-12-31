@@ -1,5 +1,6 @@
 #include <planb/search.h>
 #include <planb/search.hpp>
+#include <planb/predicates.h>
 #include "recoll_response.hpp"
 #include "sync_state.hpp"
 
@@ -367,6 +368,98 @@ void hybrid_retrieval(const fs::path &docs, const Content &content) {
         "native hybrid separates nested member from its physical archive");
 }
 
+void typed_pagination(const fs::path &docs, const Content &content) {
+    fs::create_directory(docs / L"eligible");
+    fs::create_directory(docs / L"budget-decoys");
+    const auto target = docs / L"eligible" / L"last.txt";
+    {
+        std::ofstream file(target, std::ios::binary);
+        file << "budgetfinder ";
+        for (size_t i = 0; i < 250; ++i)
+            file << "an unrelated sentence explains the ordinary maintenance of the kitchen ";
+    }
+    std::vector<fs::path> inputs{target};
+    for (size_t i = 0; i < 260; ++i) {
+        const auto candidate = docs / L"budget-decoys" / (L"outside" + std::to_wstring(i) + L".txt");
+        std::ofstream file(candidate, std::ios::binary);
+        file << "occlusionbudget " << i;
+        if (i < 60)
+            file << " budgetfinder";
+        inputs.push_back(candidate);
+        if (inputs.size() == 64) {
+            file.close();
+            index(content, inputs);
+            inputs.clear();
+        }
+    }
+    if (!inputs.empty())
+        index(content, inputs);
+    const auto first = query(content, "budgetfinder", PLANB_SEARCH_CONTENT_LITERAL, 0, 24);
+    require(planb_search_content_results_count(first.get(), nullptr) == 24, "first lexical page is full");
+    for (size_t i = 0; i < 24; ++i)
+        require(text(result_hit(first, i).url).find("/budget-decoys/") != std::string_view::npos,
+            "first lexical page contains only decoys");
+    const auto overflow = query(content, "occlusionbudget", PLANB_SEARCH_CONTENT_LITERAL, 255, 4);
+    require(planb_search_content_results_count(overflow.get(), nullptr) >= 2,
+        "decoy-only query exceeds the typed raw page ceiling");
+
+    const auto owner = planb::search::engine::open(PLANB_SEARCH_CAP_HYBRID);
+    const auto spelling = docs.u16string();
+    const std::vector<uint16_t> encoded(spelling.begin(), spelling.end());
+    const planb_search_root_options root_options{PLANB_SEARCH_ROOT_OPTIONS_V1_SIZE,
+        PLANB_SEARCH_ROOT_FOLDER, encoded.data(), encoded.size(), nullptr, nullptr};
+    const auto selected = planb::search::root::open(owner, root_options);
+    const planb_search_predicate under{{"under", 5}, {"eligible", 8}};
+    const planb_search_predicate_options criteria_options{sizeof(criteria_options), PLANB_SEARCH_PREDICATE_LITERAL,
+        PLANB_SEARCH_DATE_ISO, 0, &under, 1, {}};
+    planb_search_predicates *raw_criteria = nullptr;
+    require(planb_search_predicates_prepare(&criteria_options, &raw_criteria).code == PLANB_SEARCH_OK,
+        "prepare subtree predicate");
+    const std::unique_ptr<planb_search_predicates, decltype(&planb_search_predicates_release)>
+        criteria(raw_criteria, planb_search_predicates_release);
+    const auto scan = [&](std::string_view term, size_t expected, uint32_t state) {
+        const uint16_t unrelated[] = {'n', 'o', '-', 'n', 'a', 'm', 'e'};
+        const planb_search_query_options filename{PLANB_SEARCH_QUERY_OPTIONS_V1_SIZE,
+            PLANB_SEARCH_QUERY_FILES_ONLY, unrelated, std::size(unrelated), nullptr, 0};
+        const planb_search_content_query_options retrieval{PLANB_SEARCH_CONTENT_QUERY_OPTIONS_V1_SIZE,
+            PLANB_SEARCH_CONTENT_LITERAL, term.data(), term.size(), 0, 0, 0, 0};
+        const planb_search_hybrid_source source{selected.get(), content.get()};
+        const planb_search_hybrid_options options{PLANB_SEARCH_HYBRID_OPTIONS_V1_SIZE,
+            24, 4, retrieval_run.timeout_ms, 503, &source, 1, &filename, &retrieval};
+        planb_search_hybrid_query *raw = nullptr;
+        require(planb_search_hybrid_open_predicates(&options, criteria.get(), nullptr, &raw).code == PLANB_SEARCH_OK,
+            "open bounded typed lexical scan");
+        const std::unique_ptr<planb_search_hybrid_query, decltype(&planb_search_hybrid_release)>
+            stream(raw, planb_search_hybrid_release);
+        size_t rows = 0;
+        for (;;) {
+            planb_search_hybrid_event *raw_event = nullptr;
+            require(planb_search_hybrid_next(stream.get(), 30000, &raw_event).code == PLANB_SEARCH_OK && raw_event,
+                "read typed lexical page event");
+            const std::unique_ptr<planb_search_hybrid_event, decltype(&planb_search_hybrid_event_release)>
+                event(raw_event, planb_search_hybrid_event_release);
+            planb_search_hybrid_event_info info{PLANB_SEARCH_HYBRID_EVENT_INFO_V1_SIZE};
+            require(planb_search_hybrid_event_get(event.get(), &info).code == PLANB_SEARCH_OK,
+                "inspect typed lexical page event");
+            require(info.type != PLANB_SEARCH_HYBRID_ERROR, "typed lexical query completes on the native adapter",
+                info.status);
+            if (info.type == PLANB_SEARCH_HYBRID_INSERT) {
+                require(info.sources == PLANB_SEARCH_HYBRID_CONTENT &&
+                    text(info.content.url).ends_with("/eligible/last.txt"), "only the eligible late row is returned");
+                ++rows;
+            }
+            if (info.type == PLANB_SEARCH_HYBRID_FINAL) {
+                require(rows == expected && info.content_health.state == state,
+                    "typed count and bounded scan health match");
+                break;
+            }
+        }
+    };
+    scan("budgetfinder", 1, PLANB_SEARCH_HYBRID_COMPLETE);
+    scan("occlusionbudget", 0, PLANB_SEARCH_HYBRID_LIMITED);
+    std::cout << "typed Recoll reached the late eligible row and reported bounded exhaustion\n";
+}
+
 void retrieval(const fs::path &root) {
     const auto bundle = root / L"relocated bundle";
     const auto docs = root / L"documents";
@@ -442,6 +535,7 @@ void retrieval(const fs::path &root) {
         "nested ZIP keeps the full member path");
 
     hybrid_retrieval(docs, content);
+    typed_pagination(docs, content);
     content.reset();
     require(text(result_hit(attachment, 0).ipath) == "pdf-member.txt", "results outlive the content profile");
 }

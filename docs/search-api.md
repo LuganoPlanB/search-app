@@ -259,7 +259,7 @@ The row retains the lowest root ID that supplied the occurrence and its
 generation and reversible root-relative path. Hard links share a source
 identity and retain separate rows for their distinct paths. Content adapters
 use the same inventory occurrence for an outer-file hit and add the complete
-provider URL and internal path for a nested hit. A nested result has its own
+internal path within the resolved physical occurrence for a nested hit. A nested result has its own
 row and navigation target.
 
 Each adapter contributes its best one-based rank for an occurrence. Duplicate
@@ -310,3 +310,149 @@ event. A timed-out read can be retried on the same query. Cancellation
 permanently stops the stream and wakes pending readers and writers.
 There are no user callbacks. Finish active calls before releasing the
 query. Release cancels and joins its workers.
+
+### Semantic passage profiles
+
+The separate `<planb/semantic.h>` C API enables offline CPU search for one
+user profile. Opening the existing filename or hybrid APIs leaves AI off.
+Supply the pinned local E5 runtime and model selected through the L7 provider.
+The installed Search library contains the adapter. Existing deterministic
+calls also work in builds compiled without the optional CPU runtime.
+
+Give each profile its own dedicated directory under a trusted, current-user
+private application data directory. The SDK creates the semantic directory
+with a protected owner-only Windows DACL or POSIX mode 0700 and checks it on
+every open. The directory must already have an existing trusted parent. An
+exclusive process lock prevents two handles from opening the same profile.
+Keep the access callback and its context valid through all index calls. Apply
+the current selected-root access, authorization, file-type, exclusion and
+revision policy in it. The SDK independently opens the physical file for
+reading and checks that it is regular. An application's allow rules are checked
+before extraction, before commit, during search and when an individual hit is
+read. A result becomes inaccessible on index release or snapshot replacement.
+Content already copied by a consumer remains under the consumer's control.
+
+Supply a complete snapshot of allowed source versions to
+`planb_search_semantic_refresh` from the background indexing worker. Use
+canonical absolute UTF-8 physical paths and Recoll's original member
+`ipath` for nested documents. The opaque revision must change with the
+verified source identity or version and with any change to extraction. A
+producer can list the indexed document metadata using the pinned Recoll
+binding and supply stored plain text lazily through the extraction callback.
+Use Recoll's `Doc.text` with `fetchtext=True` or `Db.getDoc(udi)`. Lexical query
+snippets are partial and have their own coordinates. Give the callback the
+exact extracted UTF-8 bytes and keep all views valid for their documented
+lifetimes. Decline a refresh when the producer cannot establish a full
+snapshot. A source absent from the submitted snapshot is deleted. A profile
+stores sources independently of other profiles, libraries and model caches.
+
+Passages use UTF-8 byte offsets from the provided extraction, a maximum of
+480 bytes and 64 bytes of overlap adjusted for code-point and whitespace
+boundaries. Each passage owns its bytes and one 384-element float32
+normalized vector. Semantic lookup scans the vectors and keeps a bounded
+heap of the requested nearest passages. Similarity is a cosine-style dot
+product and is meaningful only within the committed model generation.
+Equal scores are ordered by source, member and byte offset. Resolve the
+returned source and byte range against the same extraction revision.
+
+The v1 store is an SDK-owned exact flat snapshot. It needs no additional
+third-party vector-store dependency, license or redistribution approval.
+Full exact scanning avoids approximate recall loss and uses bounded
+additional query memory. Approximate graph indexing would add graph memory,
+index tuning and deletion/rebuild complexity for the initial local snapshot.
+The exact implementation favors reproducible rankings and simple deletion,
+with linear scan work per query. Budget roughly 1,536 bytes per vector plus
+the passage bytes and 8 bytes of framing, with metadata stored once per
+document. A focused five-document run used 8,843 snapshot bytes and matched
+all three independent brute-force neighbors. Focused test output also reports
+process peak RSS with the actual inference model loaded. Dataset-scale quality
+and latency are measured separately with the retrieval evaluation.
+
+For unchanged revisions under an identical provider signature, the SDK reuses
+the vectors and only reads text for new or changed versions. A model change
+builds the whole candidate on the worker with no incompatible-vector reuse.
+Readers keep using the committed generation until the staged file has been
+flushed and atomically renamed. A stopped, failed or over-quota refresh leaves
+the previous snapshot readable. An abandoned staging file is discarded on
+open. When reopening with another model, queries report a rebuild requirement
+until the new complete generation commits. Reopening with the original model
+recovers the prior compatible snapshot if no replacement committed.
+
+The quota covers the combined active and staged snapshot bytes, up to 512 MiB
+per profile. Leave room for both versions during replacement. Purge removes
+the semantic snapshot and old result handles stop returning passages. Keep
+the model registry and Recoll profile separate so they can be managed
+independently. Use `planb_search_semantic_purge_directory` on a closed profile
+to remove its active and staging files without loading a model or reading the
+snapshot. The SDK verifies the private directory and existing lock marker and
+returns BUSY if a handle still holds the profile. A missing directory is a
+successful no-op. Filesystem-level secure erasure depends on the storage device.
+
+### Progressive semantic retrieval and reranking
+
+Use `planb_search_hybrid_open_joint` in `<planb/semantic.h>` to opt in to
+offline joint retrieval. Supply a profile using the pinned E5 INT8 embedding
+model and a warmed mMARCO INT8 reranker. Choose a per-source limit of 24 and a
+private scoring limit of 12. The legacy `planb_search_hybrid_open_ai` continues
+to return deterministic filename and Recoll results. The test executable
+retains earlier configurations for comparison under the fixed
+[joint evaluation](retrieval-joint-v3.md).
+
+The filename and Recoll workers remain independent. Semantic occurrences must
+resolve to the current local file and its pinned ffssw entry under a selected
+root. Extension, file kind and explicit path, wildcard or regex restrictions
+apply to content sources in this mode. A plain name term remains an independent
+retrieval lane. Semantic lookup examines at most 256 nearest authorized
+passages before root and filename restrictions and selects at most 12 distinct
+documents or members. It scores the complete private batch on the worker, then
+publishes semantic candidates in descending logit order with stable ties.
+Each active provider contributes one reciprocal rank to a row. A literal
+exact basename remains ahead of all other rows.
+
+Use `planb_search_hybrid_event_get_ai` for semantic passage identity, byte
+offset, similarity and AI worker status. The event owns its views and uses
+the existing INSERT and ENRICH contract. An incompatible or unqualified
+embedding generation, missing model, failed batch or AI-only cancellation
+during scoring leaves the deterministic providers available. Whole-query
+cancellation suppresses further events and release joins every worker.
+
+### Structured predicates
+
+Use `<planb/predicates.h>` to prepare an immutable set of literal or proposed
+conditions. Preparation and preview use only supplied strings. Pass the
+preview to the caller before opening a query with
+`planb_search_hybrid_open_predicates`. Validation never starts inference.
+
+| Field | Accepted value |
+|---|---|
+| `extension` | Final extension without a dot, using letters, digits, underscores or hyphens. |
+| `kind` | `file` or `directory`. |
+| `under` | Root-relative directory or path prefix with slash-separated segments. Applies to that path and its descendants. |
+| `modified_from` | First eligible UTC calendar day, inclusive. |
+| `modified_through` | Last eligible UTC calendar day, inclusive. |
+
+Dates take `YYYY-MM-DD` or, with an explicit date order, `DD/MM/YYYY` or
+`MM/DD/YYYY`. The preview renders dates in ISO form. Each query intersects
+the prepared conditions with its existing restrictions. Unsupported fields,
+invalid values and conflicting conditions prevent execution. A proposed
+condition with a missing value also prevents execution. An empty proposal
+can explicitly fall back to the original literal query. The SDK requires
+the exact same literal in the existing filename and optional literal content
+query, preserves the existing filters and roots, and starts no AI work.
+Raw Recoll syntax keeps its existing query restrictions and disables joint
+semantic admission.
+
+The SDK validates the complete effective filename query before starting
+providers for predicate, joint, and AI entry points. Structured predicates
+charge only admitted filename and lexical hits against the per-source result
+limit. A typed query inspects up to 4,096 filename candidates per ordinary or
+exact-name pass and up to 256 raw Recoll candidates across its selected roots.
+Exhausting that scan budget reports LIMITED. The original hybrid entry point
+uses the original raw content candidate limit.
+
+Hybrid producers check the selected root, current file identity and read
+access before queuing results. The reader repeats those checks before
+publishing any queued filename, lexical or semantic result. Queued semantic
+passages also recheck their profile policy, revision and snapshot. Revocation,
+purge or generation replacement can suppress queued passages. Events already
+delivered own their data until the caller releases them.

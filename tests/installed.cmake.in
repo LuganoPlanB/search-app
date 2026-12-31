@@ -2,6 +2,7 @@ set(sdk_build "@CMAKE_CURRENT_BINARY_DIR@")
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef serial)
 set(run_root "${sdk_build}/installed-tests/${serial}")
 set(prefix "${run_root}/relocated")
+set(recoll_bundle [==[@PLANB_RECOLL_BUNDLE_ZIP@]==])
 set(config_args)
 if(config)
     set(config_args --config "${config}")
@@ -30,7 +31,10 @@ execute_process(COMMAND "@CMAKE_COMMAND@" -S "@CMAKE_CURRENT_SOURCE_DIR@/tests/i
     "-DPLANB_TEST_SEARCH=@PLANB_BUILD_SEARCH@"
     "-DPLANB_TEST_LLM_RUNTIME=${prefix}/@ort_install_dir@/@ort_binary@"
     "-DPLANB_TEST_LLM_MODEL=@PLANB_LLM_E5_INT8_TEST_MODEL@"
+    "-DPLANB_TEST_LLM_FP32_MODEL=@PLANB_LLM_E5_FP32_TEST_MODEL@"
     "-DPLANB_TEST_LLM_MMARCO_MODEL=@PLANB_LLM_MMARCO_TEST_MODEL@"
+    "-DPLANB_TEST_JOINT_QUALIFIED=@PLANB_SEARCH_JOINT_QUALIFIED@"
+    "-DPLANB_TEST_RECOLL_BUNDLE=${recoll_bundle}"
     COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "@CMAKE_COMMAND@" --build "${run_root}/consumer" ${config_args}
     COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
@@ -40,5 +44,5 @@ if(config)
     set(test_config -C "${config}")
 endif()
 execute_process(COMMAND "@CMAKE_CTEST_COMMAND@" --test-dir "${run_root}/consumer"
-    ${test_config} --no-tests=error --output-on-failure --output-junit "${run_root}/consumer.xml"
+    ${test_config} --no-tests=error --output-on-failure --verbose --output-junit "${run_root}/consumer.xml"
     COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)

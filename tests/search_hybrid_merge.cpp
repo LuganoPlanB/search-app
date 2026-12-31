@@ -60,7 +60,7 @@ void replay_occurrences() {
         u"new-report.txt", 1);
     const auto nested1 = text(physical, 2, "file:///alpha/report.txt", "archive:1/mail:2");
     const auto nested2 = text(physical, 3, "file:///alpha/report.txt", "archive:1/mail:3");
-    const auto nested3 = text(physical, 4, "file:///alternate/report.txt", "archive:1/mail:2");
+    const auto nested3 = text(hard_link, 4, "file:///beta/report.txt", "archive:1/mail:2");
     const auto top = text(physical, 5, "file:///alpha/report.txt", {}, "first");
     const auto weaker = text(physical, 10, "file:///alpha/report.txt", {}, "later");
     const auto rank_tie = text(physical, 5, "file:///alpha/report.txt", {}, "second");
@@ -105,6 +105,33 @@ void replay_occurrences() {
         "another generation of a pinned root cannot enter the query");
 }
 
+void member_url_spelling() {
+    const SourceIdentity archive{42, 16, 0};
+    const auto first_root = name({7, 1, u"book.zip", archive, u"C:\\Selected\\book one.zip"},
+        u"book one.zip", 1);
+    auto other_root = name({3, 5, u"Selected\\book one.zip", archive, u"C:\\Selected\\book one.zip"},
+        u"book one.zip", 2);
+    other_root.semantic = SemanticMatch{"C:\\Selected\\book one.zip", "entry/a.txt", "revision",
+        "semantic bytes"};
+    Merger merger({}, 0);
+    const auto physical = merger.offer(first_root);
+    const auto lexical = merger.offer(text(first_root, 2, "file:///C:/Selected/book%20one.zip",
+        "entry/a.txt", "lexical bytes"));
+    const auto semantic = merger.offer(other_root);
+    require(physical && lexical && semantic && semantic->entry == lexical->entry && !semantic->inserted,
+        "resolved Recoll and semantic member share an anchor despite URL spelling");
+    const auto &row = semantic->entry->second;
+    require(row.sources() == (content_source | semantic_source) && row.occurrence == other_root.occurrence &&
+        row.content->url == "file:///C:/Selected/book%20one.zip" && row.semantic->passage == "semantic bytes",
+        "merged row retains both source passages and deterministic provenance");
+    const auto alias = merger.offer(text(first_root, 1, "file://C:/Selected/book one.zip", "entry/a.txt"));
+    require(alias && alias->entry == lexical->entry, "unescaped drive URI resolves to the same member");
+    other_root.semantic->member = "entry/b.txt";
+    const auto different = merger.offer(other_root);
+    require(different && different->inserted && merger.ordered().size() == 3,
+        "outer physical occurrence and distinct member remain separate");
+}
+
 void exact_mode() {
     const auto exact = name({1, 0, u"Report.txt", {}, u"/root/Report.txt"}, u"Report.txt", 400);
     const auto more = name({1, 0, u"Other-Report.txt", {}, u"/root/Other-Report.txt"}, u"Other-Report.txt", 1);
@@ -126,5 +153,6 @@ void exact_mode() {
 
 int main() {
     replay_occurrences();
+    member_url_spelling();
     exact_mode();
 }

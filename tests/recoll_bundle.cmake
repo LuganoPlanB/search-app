@@ -11,6 +11,7 @@ if(case STREQUAL "retrieval")
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env "PATH=${test_dir}/void"
         "${test_dir}/relocated bundle/Share/filters/python/python.exe" -B
         "${CMAKE_CURRENT_LIST_DIR}/recoll_retrieval.py" "${test_dir}" "${test_dir}/client/${exe}"
+        "${semantic_runtime}" "${semantic_e5}"
         WORKING_DIRECTORY "${test_dir}/void" RESULT_VARIABLE result)
     if(NOT result STREQUAL "0")
         message(FATAL_ERROR "Recoll retrieval test failed: ${result}")

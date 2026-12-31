@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -16,6 +17,9 @@ struct planb_search_hybrid_event {
     std::vector<uint16_t> basename;
     std::vector<uint16_t> path;
     std::optional<planb::hybrid::ContentMatch> content;
+    std::optional<planb::hybrid::SemanticMatch> semantic;
+    planb_search_hybrid_health semantic_health{};
+    planb_search_hybrid_health rerank_health{};
 };
 
 namespace planb::hybrid {
@@ -24,8 +28,10 @@ class Progressive {
 public:
     class Writer {
     public:
-        [[nodiscard]] bool send(Hit hit);
+        [[nodiscard]] bool send(Hit hit, bool *admitted = nullptr);
+        [[nodiscard]] bool permits(const Hit &hit) const;
         [[nodiscard]] bool error(uint64_t root, planb_search_status result);
+        void scored(uint32_t pairs, planb_search_status result);
         [[nodiscard]] bool cancelled() const noexcept;
         void limited() noexcept { limited_ = true; }
 
@@ -50,10 +56,13 @@ public:
     };
 
     using Source = std::function<void(Writer &)>;
+    using Ranker = std::function<planb_search_status(const std::vector<std::string> &,
+        std::vector<float> &, Writer &)>;
 
     Progressive(uint64_t query_id, size_t capacity, std::u16string term, uint32_t filename_flags);
     ~Progressive();
-    void start(Source filename, Source content);
+    void start(Source filename, Source content, Source semantic = {}, Ranker ranker = {}, size_t pairs = 0,
+        OccurrenceAccess access = {});
     void cancel();
     [[nodiscard]] planb_search_status next(uint32_t timeout_ms,
         std::unique_ptr<planb_search_hybrid_event> &out);
@@ -76,22 +85,33 @@ private:
 
     bool push(size_t lane, Packet packet);
     void run(size_t lane, Source source);
-    [[nodiscard]] bool finished() const noexcept;
+    [[nodiscard]] bool retrieval_finished() const noexcept;
+    [[nodiscard]] bool permits(const Hit &hit) const;
+    void start_reranker();
+    void finish_reranking();
     void set_interrupt(size_t lane, void (*cancel)(void *) noexcept, void *context);
     void emit(const Merger::Update &update, planb_search_hybrid_event &event);
 
     uint64_t query_id_;
     Merger merger_;
     std::vector<const Merger::Entry *> order_;
-    std::optional<planb_search_hybrid_event_info> reorder_;
+    std::deque<planb_search_hybrid_event_info> reorders_;
+    Ranker ranker_;
+    OccurrenceAccess access_;
+    size_t pairs_ = 0;
+    std::vector<size_t> rerank_slots_;
+    std::vector<float> scores_;
+    bool rerank_started_ = false;
+    bool rerank_applied_ = false;
     bool sent_final_ = false;
     std::mutex reader_;
     std::mutex mutex_;
     std::condition_variable changed_;
     std::atomic<bool> cancelled_ = false;
-    std::array<Lane, 2> lanes_;
+    static constexpr size_t retrieval_lanes = 3;
+    std::array<Lane, retrieval_lanes + 1> lanes_;
     size_t preferred_ = 0;
-    std::array<std::thread, 2> workers_;
+    std::array<std::thread, retrieval_lanes + 1> workers_;
 };
 
 } // namespace planb::hybrid
