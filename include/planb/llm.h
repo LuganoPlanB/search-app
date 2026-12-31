@@ -61,6 +61,77 @@ typedef struct planb_llm_provider_info {
     size_t dimensions;
 } planb_llm_provider_info;
 
+typedef int32_t planb_llm_mode;
+enum { PLANB_LLM_CPU = 0, PLANB_LLM_ONNX_HARDWARE = 1 };
+
+typedef int32_t planb_llm_device;
+enum { PLANB_LLM_DEVICE_CPU = 0, PLANB_LLM_DEVICE_NPU, PLANB_LLM_DEVICE_GPU };
+
+typedef int32_t planb_llm_placement;
+enum {
+    PLANB_LLM_PLACEMENT_UNKNOWN = 0,
+    PLANB_LLM_PLACEMENT_CPU,
+    PLANB_LLM_PLACEMENT_HARDWARE,
+    PLANB_LLM_PLACEMENT_MIXED
+};
+
+typedef int32_t planb_llm_selection_reason;
+enum {
+    PLANB_LLM_SELECTED = 0,
+    PLANB_LLM_CPU_REQUESTED,
+    PLANB_LLM_UNSUPPORTED_PLATFORM,
+    PLANB_LLM_NO_INSTALLED_PROVIDER,
+    PLANB_LLM_PROVIDER_REGISTRATION_FAILED,
+    PLANB_LLM_GRAPH_REJECTED,
+    PLANB_LLM_PLACEMENT_REJECTED,
+    PLANB_LLM_SETUP_TIMED_OUT,
+    PLANB_LLM_SETUP_BUSY,
+    PLANB_LLM_SETUP_FAILED
+};
+
+enum {
+    PLANB_LLM_PHASE_DISCOVERY = 1u << 0,
+    PLANB_LLM_PHASE_REGISTRATION = 1u << 1,
+    PLANB_LLM_PHASE_GRAPH_SETUP = 1u << 2,
+    PLANB_LLM_PHASE_READY = 1u << 3
+};
+
+/* An EP is native code supplied by the host. Use a qualified local
+   installation with trusted dependencies and an absolute UTF-8 DLL path.
+   The SDK checks the exact byte count and lowercase SHA-256 before loading. */
+typedef struct planb_llm_installed_provider {
+    const char* library_path;
+    uint64_t bytes;
+    const char* sha256;
+} planb_llm_installed_provider;
+
+/* Initialize size to sizeof(planb_llm_session_options). CPU ignores the
+   installed provider list. Hardware accepts up to eight entries and a setup
+   timeout up to 60000 ms (zero uses the SDK default). */
+typedef struct planb_llm_session_options {
+    size_t size;
+    planb_llm_mode mode;
+    const planb_llm_installed_provider* installed_providers;
+    size_t installed_provider_count;
+    uint32_t setup_timeout_ms;
+} planb_llm_session_options;
+
+/* Selection describes the admitted graph. last_hardware_placement records
+   the last observed hardware attempt, including a rejected mixed placement.
+   run_succeeded is set after a successful ONNX Run on the selected session.
+   Device identifiers are ORT's reported vendor and device IDs. */
+typedef struct planb_llm_selection {
+    planb_llm_mode requested;
+    planb_llm_device device;
+    uint32_t vendor_id;
+    uint32_t device_id;
+    planb_llm_placement placement;
+    planb_llm_placement last_hardware_placement;
+    planb_llm_selection_reason reason;
+    uint32_t phases;
+    int32_t run_succeeded;
+} planb_llm_selection;
+
 /* Result strings have static lifetime. */
 const char* planb_llm_status_string(planb_llm_status status);
 
@@ -77,6 +148,11 @@ void planb_llm_cancel_destroy(planb_llm_cancel* cancel);
 planb_llm_status planb_llm_embedder_open(planb_llm_embedding_variant variant,
                                         const char* runtime_path, const char* model_directory,
                                         const planb_llm_cancel* cancel, planb_llm_embedder** result);
+/* Null options use CPU. Options and their strings are borrowed for the call. */
+planb_llm_status planb_llm_embedder_open_with_options(planb_llm_embedding_variant variant,
+    const char* runtime_path, const char* model_directory, const planb_llm_session_options* options,
+    const planb_llm_cancel* cancel, planb_llm_embedder** result);
+planb_llm_status planb_llm_embedder_selection(const planb_llm_embedder* embedder, planb_llm_selection* result);
 void planb_llm_embedder_destroy(planb_llm_embedder* embedder);
 
 /* Readable until embedder destruction. Calls on one handle may run concurrently.
@@ -95,6 +171,9 @@ planb_llm_status planb_llm_embed(const planb_llm_embedder* embedder, const planb
    lifetime rules as an embedder. Provider info reports one output per pair. */
 planb_llm_status planb_llm_reranker_open(const char* runtime_path, const char* model_directory,
                                        const planb_llm_cancel* cancel, planb_llm_reranker** result);
+planb_llm_status planb_llm_reranker_open_with_options(const char* runtime_path, const char* model_directory,
+    const planb_llm_session_options* options, const planb_llm_cancel* cancel, planb_llm_reranker** result);
+planb_llm_status planb_llm_reranker_selection(const planb_llm_reranker* reranker, planb_llm_selection* result);
 void planb_llm_reranker_destroy(planb_llm_reranker* reranker);
 planb_llm_status planb_llm_reranker_info(const planb_llm_reranker* reranker,
                                       planb_llm_provider_info* result);

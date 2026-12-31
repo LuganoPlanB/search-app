@@ -26,9 +26,10 @@ const ModelManifest& reranking_manifest() {
 struct planb_llm_reranker {
 #ifdef PLANB_LLM_ONNX_CPU
     planb_llm_reranker(const std::filesystem::path& runtime, const planb::llm::ModelManifest& manifest,
-                      const planb::llm::ResolvedModel& resolved, std::stop_token stop)
+                      const planb::llm::ResolvedModel& resolved, const planb_llm_session_options* options,
+                      std::stop_token stop)
         : tokenizer(resolved.files[1], manifest.files[1], stop),
-          session(runtime, resolved.files[0], manifest.files[0], stop),
+          session(runtime, resolved.files[0], manifest.files[0], options, stop),
           signature("planb-mmarco:v1;weights=" + manifest.files[0].sha256 +
                     ";tokenizer=" + manifest.files[1].sha256 +
                     ";spm=0.2.1;ort=1.22.1;preprocessing=mmarco-xlm-r-pair-v1;output=f32[batch,1];"
@@ -42,11 +43,17 @@ struct planb_llm_reranker {
 
 planb_llm_status planb_llm_reranker_open(const char* runtime_path, const char* model_directory,
                                        const planb_llm_cancel* cancel, planb_llm_reranker** result) {
+    return planb_llm_reranker_open_with_options(runtime_path, model_directory, nullptr, cancel, result);
+}
+
+planb_llm_status planb_llm_reranker_open_with_options(const char* runtime_path, const char* model_directory,
+    const planb_llm_session_options* options, const planb_llm_cancel* cancel, planb_llm_reranker** result) {
     using namespace planb::llm;
     if (!result)
         return PLANB_LLM_INVALID_ARGUMENT;
     *result = nullptr;
-    if (!runtime_path || !*runtime_path || (model_directory && !*model_directory))
+    if (!runtime_path || !*runtime_path || (model_directory && !*model_directory) ||
+        !detail::valid_session_options(options))
         return PLANB_LLM_INVALID_ARGUMENT;
     const auto stop = detail::stop_token(cancel);
     if (stop.stop_requested())
@@ -59,7 +66,7 @@ planb_llm_status planb_llm_reranker_open(const char* runtime_path, const char* m
         const auto model = model_directory ? detail::utf8_path(model_directory) : std::filesystem::path{};
         const auto& manifest = reranking_manifest();
         const auto resolved = resolve_model(manifest, model_storage(), model, stop);
-        auto handle = std::make_unique<planb_llm_reranker>(runtime, manifest, resolved, stop);
+        auto handle = std::make_unique<planb_llm_reranker>(runtime, manifest, resolved, options, stop);
         detail::check_stop(stop);
         *result = handle.release();
     });
@@ -78,9 +85,20 @@ planb_llm_status planb_llm_reranker_info(const planb_llm_reranker* reranker, pla
 #ifdef PLANB_LLM_ONNX_CPU
     return planb::llm::detail::inference_status([&] {
         const auto& manifest = planb::llm::reranking_manifest();
-        *result = {"CPUExecutionProvider", planb::llm::detail::ort_runtime_version, manifest.revision.c_str(),
+        *result = {reranker->session.provider(), planb::llm::detail::ort_runtime_version, manifest.revision.c_str(),
             reranker->signature.c_str(), planb::llm::detail::xlmr_max_tokens, 1};
     });
+#else
+    return PLANB_LLM_PROVIDER_UNAVAILABLE;
+#endif
+}
+
+planb_llm_status planb_llm_reranker_selection(const planb_llm_reranker* reranker, planb_llm_selection* result) {
+    if (!reranker || !result)
+        return PLANB_LLM_INVALID_ARGUMENT;
+#ifdef PLANB_LLM_ONNX_CPU
+    *result = reranker->session.selection();
+    return PLANB_LLM_OK;
 #else
     return PLANB_LLM_PROVIDER_UNAVAILABLE;
 #endif

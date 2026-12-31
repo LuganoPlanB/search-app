@@ -1,6 +1,7 @@
 #pragma once
 
 #include <planb/llm.hpp>
+#include "provider_selection.hpp"
 
 #include <onnxruntime_c_api.h>
 
@@ -38,10 +39,15 @@ struct TokenBatch {
     std::vector<int64_t> types;
 };
 
+struct OrtRuntime;
+
 class OrtCpuSession {
 public:
     OrtCpuSession(const std::filesystem::path& runtime, const std::filesystem::path& model,
-                  const ModelFile& model_pin, std::stop_token stop);
+                  const ModelFile& model_pin, const planb_llm_session_options* options, std::stop_token stop);
+
+    [[nodiscard]] const char* provider() const noexcept { return selection_.provider.c_str(); }
+    [[nodiscard]] planb_llm_selection selection() const noexcept;
 
     [[nodiscard]] OrtPtr<OrtValue, &OrtApi::ReleaseValue> run(TokenBatch& batch,
                                                            const char* output_name,
@@ -54,11 +60,12 @@ private:
     [[nodiscard]] OrtPtr<OrtValue, &OrtApi::ReleaseValue> tensor(std::span<int64_t> data,
                                                                std::span<const int64_t> shape) const;
 
-    OrtModule module_;
+    std::shared_ptr<OrtRuntime> runtime_;
     const OrtApi& api_;
-    std::shared_ptr<OrtEnv> environment_;
     OrtPtr<OrtSession, &OrtApi::ReleaseSession> session_;
     OrtPtr<OrtMemoryInfo, &OrtApi::ReleaseMemoryInfo> memory_;
+    ProviderSelection selection_;
+    mutable std::atomic_bool run_succeeded_{false};
 };
 
 } // namespace planb::llm::detail

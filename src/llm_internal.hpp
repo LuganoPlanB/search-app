@@ -41,6 +41,28 @@ inline std::stop_token stop_token(const planb_llm_cancel* cancel) noexcept {
     return cancel ? cancel->source.get_token() : std::stop_token{};
 }
 
+inline bool valid_session_options(const planb_llm_session_options* options) noexcept {
+    if (!options)
+        return true;
+    if (options->size < sizeof(*options))
+        return false;
+    if (options->mode == PLANB_LLM_CPU)
+        return true;
+    if (options->mode != PLANB_LLM_ONNX_HARDWARE || options->setup_timeout_ms > 60000 ||
+        options->installed_provider_count > 8 ||
+        (options->installed_provider_count != 0 && !options->installed_providers))
+        return false;
+    for (size_t i = 0; i < options->installed_provider_count; ++i) {
+        const auto& provider = options->installed_providers[i];
+        if (!provider.library_path || !*provider.library_path || !provider.sha256 || provider.bytes == 0)
+            return false;
+        const std::string_view digest(provider.sha256);
+        if (digest.size() != 64 || digest.find_first_not_of("0123456789abcdef") != digest.npos)
+            return false;
+    }
+    return true;
+}
+
 inline bool valid_utf8_buffer(planb_llm_utf8 text) noexcept {
     return text.bytes <= PLANB_LLM_MAX_TEXT_BYTES && (text.bytes == 0 || text.data);
 }

@@ -54,6 +54,70 @@ INT8 ONNX conversion is from Xenova. Both variants use the exact same
 the SDK. ONNX Runtime is MIT, and SentencePiece is Apache-2.0 with bundled
 third-party components covered by the installed license notices.
 
+## Installed hardware providers
+
+The existing open functions select CPU. To opt in to Hardware accelerated
+(ONNX), pass `PLANB_LLM_ONNX_HARDWARE` in `planb_llm_session_options` to an
+`_open_with_options` function or the corresponding C++ constructor. The
+embedding and reranking workloads select independently. A Windows host can
+supply qualified, already installed ORT plug-in libraries with absolute local
+paths, byte counts and SHA-256 digests. Source the list and the dependencies
+from a trusted deployment. Use a local fixed drive and libraries with the
+ORT 1.22 plug-in interface.
+
+The SDK skips missing libraries and registers verified local plug-ins via ORT.
+It tries devices reported by ORT in NPU, GPU order. CPU mode never enumerates
+or registers plug-ins. Windows without a compatible plug-in and other
+platforms retain the existing CPU session. Windows ML catalog integration
+would require a separately qualified self-contained Windows App SDK runtime
+and installed-only registration. [Microsoft's registration guide](https://learn.microsoft.com/en-us/windows/ai/new-windows-ml/register-execution-providers)
+
+A hardware session must initialize with CPU graph fallback disabled. A rejected
+graph moves selection to the next device or CPU. ORT 1.22 has no public
+assignment report that can quantify partial offload, so a failed assignment stays
+unknown. Selection reports the admitted device, provider, setup phases and
+fallback reason. The execution flag records a successful ORT inference call.
+Physical operator placement and acceleration benefits require separate native
+measurement. [ORT 1.22 session configuration](https://github.com/microsoft/onnxruntime/blob/v1.22.1/include/onnxruntime/core/session/onnxruntime_session_options_config_keys.h)
+
+The SDK opens the portable session before working with hardware. The hardware
+setup budget defaults to five seconds and covers its discovery, registration
+and graph setup. A synchronous driver call can outlive that wait. In that case
+the caller gets CPU and other hardware requests get a busy fallback while the
+existing attempt settles. The active call retains its runtime, and Windows
+keeps the hosting module mapped until process exit.
+
+## Standard-user Windows startup trace
+
+Run the following on each ordinary Windows architecture as a standard user,
+using the candidate's `windows-sdk` build and local pinned CPU fixtures.
+Use the ordinary qualification environment with outbound connectivity
+disabled and any approved trace collector already available to the session.
+
+```powershell
+ctest --test-dir $Build --no-tests=error --output-on-failure --verbose `
+  -R '^llm\.(ort-telemetry|provider-cpu|provider-missing)$' `
+  --output-junit "$Evidence/startup.xml" | Tee-Object "$Evidence/startup.log"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+```
+
+Retain the fixture command lines, UTC interval, OS build, architecture, access
+level and SHA-256 hashes of the test executable, ORT DLL, graph and tokenizer.
+The CPU test supplies an absent EP alongside the CPU request. Its stdout should
+show `requested=0 provider=CPUExecutionProvider placement=1 reason=1 phases=8
+run_succeeded=1`. The hardware request with that same absent EP should show
+`requested=1`, CPU placement, the no-installed-provider reason and no
+registration or graph setup phase. The telemetry test checks suppression
+before and after environment creation.
+
+For the full native trace, capture process and image load, DNS and socket
+activity, and package deployment events for each fixture process and any
+descendants during the same interval. Record any prompt observed at the desktop.
+Retain source events and check for the pinned ORT DLL, zero hardware plug-in
+loads for CPU mode, zero package acquisition, zero outbound activity and no
+permission prompt. CTest stdout establishes the in-process selection and
+inference result. It has no OS event coverage on its own.
+
 ## Embeddings and index identity
 
 Send UTF-8 documents as passages and search terms as queries. The embedder

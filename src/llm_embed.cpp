@@ -46,9 +46,10 @@ const ModelManifest& embedding_manifest(planb_llm_embedding_variant variant) {
 struct planb_llm_embedder {
 #ifdef PLANB_LLM_ONNX_CPU
     planb_llm_embedder(const std::filesystem::path& runtime, const planb::llm::ModelManifest& manifest,
-                       const planb::llm::ResolvedModel& resolved, std::stop_token stop)
+                       const planb::llm::ResolvedModel& resolved, const planb_llm_session_options* options,
+                       std::stop_token stop)
         : tokenizer(resolved.files[1], manifest.files[1], stop),
-          session(runtime, resolved.files[0], manifest.files[0], stop),
+          session(runtime, resolved.files[0], manifest.files[0], options, stop),
           revision(manifest.revision),
           signature("planb-e5:v1;weights=" + manifest.files[0].sha256 +
                     ";tokenizer=" + manifest.files[1].sha256 +
@@ -101,10 +102,17 @@ void planb_llm_cancel_destroy(planb_llm_cancel* cancel) {
 planb_llm_status planb_llm_embedder_open(planb_llm_embedding_variant variant, const char* runtime_path,
                                         const char* model_directory, const planb_llm_cancel* cancel,
                                         planb_llm_embedder** result) {
+    return planb_llm_embedder_open_with_options(variant, runtime_path, model_directory, nullptr, cancel, result);
+}
+
+planb_llm_status planb_llm_embedder_open_with_options(planb_llm_embedding_variant variant, const char* runtime_path,
+    const char* model_directory, const planb_llm_session_options* options, const planb_llm_cancel* cancel,
+    planb_llm_embedder** result) {
     if (!result)
         return PLANB_LLM_INVALID_ARGUMENT;
     *result = nullptr;
-    if (!valid_variant(variant) || !runtime_path || !*runtime_path || (model_directory && !*model_directory))
+    if (!valid_variant(variant) || !runtime_path || !*runtime_path || (model_directory && !*model_directory) ||
+        !planb::llm::detail::valid_session_options(options))
         return PLANB_LLM_INVALID_ARGUMENT;
     const auto stop = stop_token(cancel);
     if (stop.stop_requested())
@@ -118,7 +126,7 @@ planb_llm_status planb_llm_embedder_open(planb_llm_embedding_variant variant, co
         const auto model = model_directory ? detail::utf8_path(model_directory) : std::filesystem::path{};
         const auto& manifest = embedding_manifest(variant);
         const auto resolved = resolve_model(manifest, model_storage(), model, stop);
-        auto handle = std::make_unique<planb_llm_embedder>(runtime, manifest, resolved, stop);
+        auto handle = std::make_unique<planb_llm_embedder>(runtime, manifest, resolved, options, stop);
         detail::check_stop(stop);
         *result = handle.release();
     });
@@ -135,8 +143,19 @@ planb_llm_status planb_llm_embedder_info(const planb_llm_embedder* embedder, pla
     if (!embedder || !result)
         return PLANB_LLM_INVALID_ARGUMENT;
 #ifdef PLANB_LLM_ONNX_CPU
-    *result = {"CPUExecutionProvider", planb::llm::detail::ort_runtime_version, embedder->revision.c_str(),
+    *result = {embedder->session.provider(), planb::llm::detail::ort_runtime_version, embedder->revision.c_str(),
         embedder->signature.c_str(), planb::llm::detail::e5_max_tokens, PLANB_LLM_EMBEDDING_DIMENSIONS};
+    return PLANB_LLM_OK;
+#else
+    return PLANB_LLM_PROVIDER_UNAVAILABLE;
+#endif
+}
+
+planb_llm_status planb_llm_embedder_selection(const planb_llm_embedder* embedder, planb_llm_selection* result) {
+    if (!embedder || !result)
+        return PLANB_LLM_INVALID_ARGUMENT;
+#ifdef PLANB_LLM_ONNX_CPU
+    *result = embedder->session.selection();
     return PLANB_LLM_OK;
 #else
     return PLANB_LLM_PROVIDER_UNAVAILABLE;

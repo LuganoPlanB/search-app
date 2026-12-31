@@ -50,22 +50,29 @@ struct EmbeddingInput {
 class Embedder {
 public:
     Embedder(planb_llm_embedding_variant variant, const std::filesystem::path& runtime,
-             const std::filesystem::path& model = {}, std::stop_token stop = {}) {
+             const std::filesystem::path& model = {}, std::stop_token stop = {},
+             const planb_llm_session_options* options = nullptr) {
         const auto runtime_utf8 = runtime.u8string();
         const auto model_utf8 = model.u8string();
         auto cancel = detail::make_cancel();
         const std::stop_callback callback(stop, [&] { planb_llm_cancel_request(cancel.get()); });
         planb_llm_embedder* handle = nullptr;
-        detail::check_inference(planb_llm_embedder_open(variant,
+        detail::check_inference(planb_llm_embedder_open_with_options(variant,
             reinterpret_cast<const char*>(runtime_utf8.c_str()),
             model.empty() ? nullptr : reinterpret_cast<const char*>(model_utf8.c_str()),
-            cancel.get(), &handle));
+            options, cancel.get(), &handle));
         handle_.reset(handle);
     }
 
     [[nodiscard]] planb_llm_provider_info info() const {
         planb_llm_provider_info result{};
         detail::check_inference(planb_llm_embedder_info(handle_.get(), &result));
+        return result;
+    }
+
+    [[nodiscard]] planb_llm_selection selection() const {
+        planb_llm_selection result{};
+        detail::check_inference(planb_llm_embedder_selection(handle_.get(), &result));
         return result;
     }
 
@@ -98,20 +105,26 @@ private:
 class Reranker {
 public:
     Reranker(const std::filesystem::path& runtime, const std::filesystem::path& model = {},
-             std::stop_token stop = {}) {
+             std::stop_token stop = {}, const planb_llm_session_options* options = nullptr) {
         const auto runtime_utf8 = runtime.u8string();
         const auto model_utf8 = model.u8string();
         auto cancel = detail::make_cancel();
         const std::stop_callback callback(stop, [&] { planb_llm_cancel_request(cancel.get()); });
         planb_llm_reranker* handle = nullptr;
-        detail::check_inference(planb_llm_reranker_open(reinterpret_cast<const char*>(runtime_utf8.c_str()),
-            model.empty() ? nullptr : reinterpret_cast<const char*>(model_utf8.c_str()), cancel.get(), &handle));
+        detail::check_inference(planb_llm_reranker_open_with_options(reinterpret_cast<const char*>(runtime_utf8.c_str()),
+            model.empty() ? nullptr : reinterpret_cast<const char*>(model_utf8.c_str()), options, cancel.get(), &handle));
         handle_.reset(handle);
     }
 
     [[nodiscard]] planb_llm_provider_info info() const {
         planb_llm_provider_info result{};
         detail::check_inference(planb_llm_reranker_info(handle_.get(), &result));
+        return result;
+    }
+
+    [[nodiscard]] planb_llm_selection selection() const {
+        planb_llm_selection result{};
+        detail::check_inference(planb_llm_reranker_selection(handle_.get(), &result));
         return result;
     }
 
