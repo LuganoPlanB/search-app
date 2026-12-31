@@ -1,14 +1,22 @@
 #include <planb/search.h>
 #include "recoll_response.hpp"
+#include "sync_state.hpp"
 
 #include <cstdlib>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -61,6 +69,8 @@ void contract() {
     planb_search_content_release(nullptr);
     result = planb_search_content_index(nullptr, nullptr, 0, nullptr);
     require(result.code == PLANB_SEARCH_INVALID_ARGUMENT, "null index options and handle", result);
+    result = planb_search_content_sync(nullptr, nullptr, nullptr, nullptr);
+    require(result.code == PLANB_SEARCH_INVALID_ARGUMENT, "null sync options and handle", result);
     planb_search_content_results *hits = nullptr;
     result = planb_search_content_query(nullptr, nullptr, nullptr, &hits);
     require(result.code == PLANB_SEARCH_INVALID_ARGUMENT && !hits, "null query options and handle", result);
@@ -122,6 +132,49 @@ void protocol() {
         "plain search strips phrase, field, wildcard and anchor punctuation");
     require(valid_utf8("\xf0\x9f\x8c\x9f") && !valid_utf8("\xf4\x90\x80\x80") &&
         !valid_utf8("\xe0\x80\x80") && !valid_utf8(std::string_view("a\0b", 3)), "strict UTF-8 input");
+}
+
+void sync_state() {
+    using namespace planb::content;
+    require(eligible_source(u"a\\caf\u00e9.TXT") && eligible_source(u"x.zip") &&
+        !eligible_source(u"a\\.hidden\\x.txt") && !eligible_source(u".hidden.txt") &&
+        !eligible_source(u"a.txt:stream") && !eligible_source(u"..\\escape.txt") &&
+        !eligible_source(u"a \\x.txt") && !eligible_source(u"x.exe"),
+        "shared admission rejects exclusions, traversal, special path syntax and unsupported types");
+    SyncState state;
+    state.root = u"C:\\documents";
+    state.root_identity = {123, 456, 789};
+    state.processed_generation = 2;
+    state.index_commits = 4;
+    state.coverage = PLANB_SEARCH_CONTENT_COVERAGE_PARTIAL;
+    state.journal = {10, 20, 33};
+    const SourceVersion version{{7, 8, 9}, 10, 11, 12};
+    const std::array<unsigned char, 32> fingerprint{13, 14, 15};
+    state.sources.emplace(u"a\\caf\u00e9.TXT", IndexedSource{version, fingerprint, SourceState::indexed, 0});
+    state.sources.emplace(u"alias.txt", IndexedSource{version, fingerprint, SourceState::pending, 2});
+    state.sources.emplace(u"removed.txt", IndexedSource{version, {}, SourceState::tombstone, 0});
+    std::ostringstream bytes(std::ios::binary);
+    require(write_sync_state(bytes, state), "write profile generation and index state");
+    std::istringstream input(bytes.str(), std::ios::binary);
+    const auto parsed = read_sync_state(input);
+    require(parsed && parsed->root == state.root && parsed->root_identity == state.root_identity &&
+        parsed->processed_generation == 2 && parsed->index_commits == 4 && parsed->sources.size() == 3 &&
+        parsed->coverage == PLANB_SEARCH_CONTENT_COVERAGE_PARTIAL && parsed->journal.next == 33 &&
+        parsed->sources.at(u"a\\caf\u00e9.TXT").version == version &&
+        parsed->sources.at(u"a\\caf\u00e9.TXT").fingerprint == fingerprint &&
+        parsed->sources.at(u"a\\caf\u00e9.TXT").state == SourceState::indexed &&
+        parsed->sources.at(u"alias.txt").state == SourceState::pending &&
+        parsed->sources.at(u"alias.txt").attempts == 2 &&
+        parsed->sources.at(u"removed.txt").state == SourceState::tombstone,
+        "preserve raw path, coverage, journal, fingerprints, retries and tombstones");
+    std::istringstream short_read(bytes.str().substr(0, bytes.str().size() - 1), std::ios::binary);
+    require(!read_sync_state(short_read), "reject incomplete durable state");
+    require(!journal_discontinuity({10, 20, 33}, {10, 20, 34}) &&
+        journal_discontinuity({10, 20, 33}, {10, 21, 33}) &&
+        journal_discontinuity({10, 20, 33}, {11, 20, 33}) &&
+        journal_discontinuity({10, 20, 33}, {10, 20, 32}) &&
+        journal_discontinuity({10, 20, 33}, {}),
+        "classify journal identity reset, volume replacement, cursor rollback and disappearance");
 }
 
 #ifdef _WIN32
@@ -317,18 +370,359 @@ void retrieval(const fs::path &root) {
     content.reset();
     require(text(result_hit(attachment, 0).ipath) == "pdf-member.txt", "results outlive the content profile");
 }
+
+planb_search_content_sync_info sync(const Content &content, const fs::path &root,
+    planb_search_code expected = PLANB_SEARCH_OK, uint32_t flags = 0,
+    planb_search_content_sync_progress_fn progress = nullptr, void *context = nullptr) {
+    const auto name = root.u16string();
+    const std::vector<uint16_t> units(name.begin(), name.end());
+    const planb_search_content_sync_options options{PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V2_SIZE, flags,
+        units.data(), units.size(), progress, context};
+    planb_search_content_sync_info info{PLANB_SEARCH_CONTENT_SYNC_INFO_V2_SIZE};
+    const auto result = planb_search_content_sync(content.get(), &options, &retrieval_run, &info);
+    require(result.code == expected, "synchronize ffssw inventory with real Recoll", result);
+    return info;
+}
+
+void write_document(const fs::path &path, std::string_view contents) {
+    std::ofstream file(path, std::ios::binary);
+    require(static_cast<bool>(file << contents), "write synthetic source");
+}
+
+std::set<std::string> urls(const Content &content, std::string_view term) {
+    const auto page = query(content, term);
+    std::set<std::string> values;
+    for (size_t i = 0; i < planb_search_content_results_count(page.get(), nullptr); ++i)
+        values.emplace(text(result_hit(page, i).url));
+    return values;
+}
+
+void incremental(const fs::path &fixture) {
+    const auto bundle = fixture / L"relocated bundle";
+    const auto profile = fixture / L"incremental profile";
+    const auto root = fixture / L"selected documents";
+    fs::create_directories(root / L".excluded");
+    const auto original = root / L"first.txt";
+    const auto alias = root / L"alias.TXT";
+    const auto moving = root / L"caf\u00e9.txt";
+    const auto renamed = root / L"moved.txt";
+    const auto deleted = root / L"deleted.txt";
+    write_document(original, "syncumber aliasoriginal");
+    fs::create_hard_link(original, alias);
+    write_document(moving, "syncumber movingoriginal");
+    write_document(deleted, "syncumber deletionoriginal");
+    write_document(root / L".excluded" / L"private.txt", "excludedcontent");
+    write_document(root / L"unsupported.bin", "excludedcontent");
+    const auto initial_bytes = 2 * fs::file_size(original) + fs::file_size(moving) + fs::file_size(deleted);
+
+    auto content = open_profile(bundle, profile);
+    auto info = sync(content, root);
+    require(info.coverage == PLANB_SEARCH_CONTENT_COVERAGE_COMPLETE && info.processed_generation == 1 &&
+        info.index_commits == 1 && info.inspected == 4 && info.submitted == 4 && info.failed == 0 &&
+        info.files_read == 4 && info.bytes_read == initial_bytes,
+        "first generation counts actual fingerprint reads and one extraction submission per occurrence");
+    require(urls(content, "syncumber").size() == 4 && urls(content, "aliasoriginal").size() == 2 &&
+        urls(content, "excludedcontent").empty(), "read complete inventory with distinct hard-link URLs");
+
+    content.reset();
+    content = open_profile(bundle, profile);
+    info = sync(content, root);
+    require(info.processed_generation == 2 && info.index_commits == 1 && info.submitted == 0 &&
+        info.inspected == 4 && info.removed == 0 && info.files_read == 0 && info.bytes_read == 0,
+        "unchanged reopened profile only checks metadata without source reads or Recoll work");
+
+    const auto locked = CreateFileW(moving.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    require(locked != INVALID_HANDLE_VALUE, "acquire exclusive handle for inaccessible-hit fixture");
+    require(urls(content, "movingoriginal").empty(), "readability enforced during query");
+    CloseHandle(locked);
+
+    write_document(original, "syncumber aliasupdated");
+    fs::rename(moving, renamed);
+    fs::remove(deleted);
+    require(urls(content, "deletionoriginal").empty() && urls(content, "movingoriginal").empty() &&
+        urls(content, "aliasoriginal").empty(), "deleted, moved and changed inputs are suppressed before sync");
+    info = sync(content, root);
+    require(info.processed_generation == 3 && info.index_commits == 3 && info.submitted == 3 &&
+        info.removed == 2 && info.failed == 0 && info.files_read == 3 &&
+        info.bytes_read == 2 * fs::file_size(original) + fs::file_size(renamed),
+        "batch targeted writes and old-URL purges with exact reads");
+
+    const auto clean = open_profile(bundle, fixture / L"clean reference");
+    index(clean, {original, alias, renamed});
+    for (const auto *term : {"syncumber", "aliasupdated", "movingoriginal", "aliasoriginal", "deletionoriginal"})
+        require(urls(content, term) == urls(clean, term), "incremental query equals independent clean index");
+    require(urls(content, "syncumber").size() == 3 && urls(content, "aliasupdated").size() == 2,
+        "updated hard-link aliases and surviving moved source remain searchable");
+    const auto path = original.u16string();
+    const std::vector<uint16_t> units(path.begin(), path.end());
+    const planb_search_content_file direct{units.data(), units.size()};
+    auto result = planb_search_content_index(content.get(), &direct, 1, &retrieval_run);
+    require(result.code == PLANB_SEARCH_INVALID_ARGUMENT, "managed profiles reject direct writes", result);
+
+    fs::remove(renamed);
+    require(urls(content, "movingoriginal").empty(), "newly deleted source normally suppressed");
+    content.reset();
+    const auto state = profile / L"planb-index-state.bin";
+    const auto saved = fixture / L"saved managed state.bin";
+    fs::rename(state, saved);
+    content = open_profile(bundle, profile);
+    const std::string_view stale = "movingoriginal";
+    const planb_search_content_query_options options{PLANB_SEARCH_CONTENT_QUERY_OPTIONS_V1_SIZE,
+        PLANB_SEARCH_CONTENT_LITERAL, stale.data(), stale.size(), 0, 20, 0, 0};
+    for (const bool corrupt : {false, true}) {
+        if (corrupt)
+            write_document(state, "corrupt state");
+        planb_search_content_results *hits = nullptr;
+        result = planb_search_content_query(content.get(), &options, &retrieval_run, &hits);
+        require(result.code == PLANB_SEARCH_IO_ERROR && !hits,
+            "missing or corrupt state must never expose an unfiltered stale Recoll hit after reopen", result);
+        result = planb_search_content_index(content.get(), &direct, 1, &retrieval_run);
+        require(result.code == PLANB_SEARCH_IO_ERROR, "missing or corrupt managed state must block direct writes", result);
+    }
+    content.reset();
+    fs::remove(state);
+    fs::rename(saved, state);
+    std::cout << "sync: source files/bytes initial 4/" << initial_bytes << ", unchanged 0/0, updated 3/"
+              << info.bytes_read << ", removed 2 occurrences\n";
+}
+
+planb::content::SyncState read_profile_state(const fs::path &profile) {
+    std::ifstream input(profile / L"planb-index-state.bin", std::ios::binary);
+    auto state = planb::content::read_sync_state(input);
+    require(state.has_value(), "read the fixture's durable managed state");
+    return std::move(*state);
+}
+
+void write_fixture_state(const fs::path &profile, const planb::content::SyncState &state) {
+    std::ofstream file(profile / L"planb-index-state.bin", std::ios::binary | std::ios::trunc);
+    require(planb::content::write_sync_state(file, state), "write controlled managed-state fixture");
+    file.close();
+    require(static_cast<bool>(file), "close controlled managed-state fixture");
+}
+
+void recovery_process(const fs::path &bundle, const fs::path &fixture, std::wstring_view action,
+                      bool erase, uint32_t phase) {
+    using planb::content::SourceState;
+    const auto root = fixture / L"documents";
+    const auto profile = fixture / L"profile";
+    const auto original = root / L"tracked.txt";
+    const auto stable = root / L"stable.txt";
+    fs::create_directories(root);
+    auto content = open_profile(bundle, profile);
+    if (action == L"seed") {
+        write_document(original, "oldbeetroot");
+        write_document(stable, "stablecobalt");
+        require(sync(content, root).processed_generation == 1, "publish the interruption baseline");
+        if (erase)
+            fs::remove(original);
+        else
+            write_document(original, "newbeetroot");
+        return;
+    }
+    if (action == L"die") {
+        const auto kill = [](uint32_t current, void *target) {
+            if (current == *static_cast<const uint32_t *>(target)) {
+                TerminateProcess(GetCurrentProcess(), 86);
+                std::abort();
+            }
+        };
+        sync(content, root, PLANB_SEARCH_OK, 0, kill, &phase);
+        require(false, "worker should have died at its requested commit boundary");
+    }
+
+    const auto interrupted = read_profile_state(profile);
+    const auto tracked = interrupted.sources.at(u"tracked.txt").state;
+    const bool settled_batch = phase >= PLANB_SEARCH_CONTENT_SYNC_AFTER_BATCH;
+    require(interrupted.processed_generation ==
+            (phase == PLANB_SEARCH_CONTENT_SYNC_AFTER_GENERATION ? 2 : 1) &&
+        tracked == (settled_batch ? (erase ? SourceState::tombstone : SourceState::indexed) :
+            (erase ? SourceState::pending_removal : SourceState::pending)),
+        "interrupted batch and generation retain independent durable outcomes");
+    require(urls(content, "oldbeetroot").empty() &&
+        urls(content, "newbeetroot").size() == (!erase && settled_batch ? 1u : 0u),
+        "only committed current content is visible after worker death");
+    const auto repaired = sync(content, root);
+    require(repaired.processed_generation ==
+            (phase == PLANB_SEARCH_CONTENT_SYNC_AFTER_GENERATION ? 3 : 2) &&
+        repaired.submitted == (!erase && !settled_batch ? 1u : 0u) &&
+        repaired.removed == (erase && !settled_batch ? 1u : 0u) && repaired.failed == 0,
+        "replay handles uncertain provider commits without repeating acknowledged work");
+    const auto reference = open_profile(bundle, fixture / L"reference");
+    index(reference, erase ? std::vector<fs::path>{stable} : std::vector<fs::path>{stable, original});
+    for (const auto *term : {"oldbeetroot", "newbeetroot", "stablecobalt"})
+        require(urls(content, term) == urls(reference, term), "recovered provider agrees with clean reference");
+}
+
+void recovery_coverage(const fs::path &bundle, const fs::path &fixture, std::wstring_view action) {
+    using planb::content::SourceState;
+    const auto root = fixture / L"documents";
+    const auto profile = fixture / L"profile";
+    const auto gone = root / L"gone.txt";
+    const auto stable = root / L"stable.txt";
+    fs::create_directories(root);
+    const auto content = open_profile(bundle, profile);
+    if (action == L"seed") {
+        write_document(gone, "missingalder");
+        write_document(stable, "perennialpine");
+        require(sync(content, root).processed_generation == 1, "publish coverage baseline");
+        const auto offline = fixture / L"temporarily-offline";
+        fs::rename(root, offline);
+        const auto info = sync(content, root, PLANB_SEARCH_PARTIAL);
+        const auto state = read_profile_state(profile);
+        require(info.coverage == PLANB_SEARCH_CONTENT_COVERAGE_OFFLINE && info.removed == 0 &&
+            info.processed_generation == 1 && state.coverage == PLANB_SEARCH_CONTENT_COVERAGE_OFFLINE &&
+            state.sources.size() == 2 && urls(content, "perennialpine").empty(), "offline retains covered records");
+        fs::rename(offline, root);
+        fs::remove(gone);
+    } else if (action == L"partial") {
+        const auto info = sync(content, root, PLANB_SEARCH_PARTIAL);
+        const auto state = read_profile_state(profile);
+        require(info.coverage == PLANB_SEARCH_CONTENT_COVERAGE_PARTIAL && info.removed == 0 &&
+            info.processed_generation == 1 && state.coverage == PLANB_SEARCH_CONTENT_COVERAGE_PARTIAL &&
+            state.sources.at(u"gone.txt").state == SourceState::indexed &&
+            urls(content, "missingalder").empty(), "partial ffssw inventory cannot prove a delete");
+    } else {
+        const auto info = sync(content, root);
+        require(info.coverage == PLANB_SEARCH_CONTENT_COVERAGE_COMPLETE && info.removed == 1 &&
+            info.processed_generation == 2 && read_profile_state(profile).sources.at(u"gone.txt").state ==
+            SourceState::tombstone, "restored full coverage confirms deletion and retains a tombstone");
+        const auto maintenance = sync(content, root, PLANB_SEARCH_OK, PLANB_SEARCH_CONTENT_SYNC_MAINTENANCE);
+        require((maintenance.recovery_flags & PLANB_SEARCH_CONTENT_SYNC_RECONCILED) &&
+            maintenance.files_read == 1 && maintenance.submitted == 0 && maintenance.removed == 0 &&
+            read_profile_state(profile).sources.size() == 1, "maintenance validates content and compacts old tombstones");
+        require(urls(content, "perennialpine").size() == 1 && urls(content, "missingalder").empty(),
+            "confirmed deletion retains the covered results");
+    }
+}
+
+void recovery_retry(const fs::path &bundle, const fs::path &fixture) {
+    using namespace planb::content;
+    const auto root = fixture / L"documents";
+    const auto profile = fixture / L"profile";
+    fs::create_directories(root);
+    const auto content = open_profile(bundle, profile);
+    write_document(root / L"retry.txt", "retrylavender");
+    const auto diagnostics = profile / L"planb-index-diagnostics.txt";
+    const auto lock = CreateFileW(diagnostics.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+    require(lock != INVALID_HANDLE_VALUE, "lock the provider diagnostics destination");
+    for (uint8_t attempt = 1; attempt <= sync_attempt_limit; ++attempt) {
+        const auto info = sync(content, root, PLANB_SEARCH_PARTIAL);
+        const auto state = read_profile_state(profile);
+        require(info.submitted == 1 && info.failed == 1 && info.processed_generation == 0 &&
+            state.sources.at(u"retry.txt").attempts == attempt, "persist one failed attempt per sync");
+    }
+    CloseHandle(lock);
+    auto info = sync(content, root, PLANB_SEARCH_PARTIAL);
+    require(info.submitted == 0 && info.files_read == 0 && info.failed == 1,
+        "exhausted unchanged source does not loop or reextract");
+    info = sync(content, root, PLANB_SEARCH_OK, PLANB_SEARCH_CONTENT_SYNC_MAINTENANCE);
+    require(info.submitted == 1 && info.failed == 0 && info.processed_generation == 1 &&
+        urls(content, "retrylavender").size() == 1, "maintenance retries a repaired source");
+}
+
+void recovery_content(const fs::path &bundle, const fs::path &fixture) {
+    const auto root = fixture / L"documents";
+    const auto profile = fixture / L"profile";
+    const auto missed = root / L"missed.txt";
+    const auto replaced = root / L"replaced.txt";
+    fs::create_directories(root);
+    const auto content = open_profile(bundle, profile);
+    write_document(missed, "missedorchid");
+    write_document(replaced, "formerwalnut");
+    require(sync(content, root).processed_generation == 1, "publish fingerprint baseline");
+    const auto mtime = fs::last_write_time(missed);
+    write_document(missed, "mendedorchid");
+    fs::last_write_time(missed, mtime);
+    require(fs::file_size(missed) == 12 && fs::last_write_time(missed) == mtime,
+        "simulate equal size and restored modification time");
+
+    // Simulate a lost journal write with identical version metadata in the
+    // consumer. Preserve the old fingerprint and real Recoll content.
+    const auto handle = CreateFileW(missed.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, 0, nullptr);
+    FILE_BASIC_INFO basic{};
+    require(handle != INVALID_HANDLE_VALUE &&
+        GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic)), "read current source timestamps");
+    CloseHandle(handle);
+    auto state = read_profile_state(profile);
+    state.sources.at(u"missed.txt").version.changed = basic.ChangeTime.QuadPart;
+    state.sources.at(u"missed.txt").version.written = basic.LastWriteTime.QuadPart;
+    state.journal = {10, 20, 33};
+    write_fixture_state(profile, state);
+    const auto replacement = fixture / L"replacement.tmp";
+    write_document(replacement, "latestwalnut");
+    const auto replaced_time = fs::last_write_time(replaced);
+    fs::last_write_time(replacement, replaced_time);
+    fs::rename(replacement, replaced);
+    require(fs::file_size(replaced) == 12 && fs::last_write_time(replaced) == replaced_time,
+        "replace with new source identity, same length and timestamps");
+    const auto info = sync(content, root);
+    require((info.recovery_flags & PLANB_SEARCH_CONTENT_SYNC_JOURNAL_GAP) &&
+        (info.recovery_flags & PLANB_SEARCH_CONTENT_SYNC_RECONCILED) && info.coverage ==
+        PLANB_SEARCH_CONTENT_COVERAGE_COMPLETE && info.files_read == 2 && info.submitted == 2 &&
+        info.processed_generation == 2 && read_profile_state(profile).journal.id == 0,
+        "journal discontinuity validates missed content and an equal-size replacement");
+    const auto reference = open_profile(bundle, fixture / L"reference");
+    index(reference, {missed, replaced});
+    for (const auto *term : {"missedorchid", "mendedorchid", "formerwalnut", "latestwalnut"})
+        require(urls(content, term) == urls(reference, term), "reconciled results equal independent clean reference");
+    require(urls(content, "mendedorchid").size() == 1 && urls(content, "latestwalnut").size() == 1,
+        "validated contents are searchable");
+
+    state = read_profile_state(profile);
+    state.processed_generation = 31;
+    write_fixture_state(profile, state);
+    const auto scheduled = sync(content, root);
+    require(scheduled.processed_generation == 32 &&
+        (scheduled.recovery_flags & PLANB_SEARCH_CONTENT_SYNC_RECONCILED) &&
+        scheduled.files_read == 2 && scheduled.bytes_read == 24 && scheduled.submitted == 0 &&
+        scheduled.index_commits == state.index_commits,
+        "generation 32 reads both unchanged fingerprints without extracting either source");
+    const auto ordinary = sync(content, root);
+    require(ordinary.processed_generation == 33 &&
+        !(ordinary.recovery_flags & PLANB_SEARCH_CONTENT_SYNC_RECONCILED) &&
+        ordinary.files_read == 0 && ordinary.bytes_read == 0 && ordinary.submitted == 0 &&
+        ordinary.index_commits == state.index_commits,
+        "the next unchanged generation skips both fingerprint reads and extraction");
+    std::cout << "recovery: unchanged generation 32 read 2/24 and submitted 0, generation 33 read 0/0 and submitted 0\n";
+}
 #endif
 
 } // namespace
 
 #ifdef _WIN32
 int wmain(int argc, wchar_t **argv) {
+    if (argc == 7 && std::wstring_view(argv[1]) == L"recovery-process") {
+        recovery_process(argv[2], argv[3], argv[4], std::wstring_view(argv[5]) == L"remove",
+            static_cast<uint32_t>(std::wcstoul(argv[6], nullptr, 10)));
+        return 0;
+    }
+    if (argc == 5 && std::wstring_view(argv[1]) == L"recovery-coverage") {
+        recovery_coverage(argv[2], argv[3], argv[4]);
+        return 0;
+    }
+    if (argc == 4 && std::wstring_view(argv[1]) == L"recovery-retry") {
+        recovery_retry(argv[2], argv[3]);
+        return 0;
+    }
+    if (argc == 4 && std::wstring_view(argv[1]) == L"recovery-content") {
+        recovery_content(argv[2], argv[3]);
+        return 0;
+    }
+    if (argc == 3 && std::wstring_view(argv[1]) == L"sync") {
+        incremental(fs::path(argv[2]));
+        return 0;
+    }
     if (argc == 3 && std::wstring_view(argv[1]) == L"retrieval") {
         retrieval(fs::path(argv[2]));
         return 0;
     }
     if (argc == 2 && std::wstring_view(argv[1]) == L"protocol") {
         protocol();
+        return 0;
+    }
+    if (argc == 2 && std::wstring_view(argv[1]) == L"sync-state") {
+        sync_state();
         return 0;
     }
     if (argc == 2) {
@@ -341,6 +735,10 @@ int wmain(int argc, wchar_t **argv) {
 int main(int argc, char **argv) {
     if (argc == 2 && std::string_view(argv[1]) == "protocol") {
         protocol();
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "sync-state") {
+        sync_state();
         return 0;
     }
     contract();

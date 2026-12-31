@@ -17,6 +17,25 @@ if(case STREQUAL "retrieval")
     endif()
     return()
 endif()
+if(case STREQUAL "recovery")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "PATH=${test_dir}/void"
+        "${test_dir}/relocated bundle/Share/filters/python/python.exe" -B
+        "${CMAKE_CURRENT_LIST_DIR}/recoll_recovery.py" "${test_dir}" "${test_dir}/client/${exe}"
+        WORKING_DIRECTORY "${test_dir}/void" RESULT_VARIABLE result)
+    if(NOT result STREQUAL "0")
+        message(FATAL_ERROR "Recoll recovery test failed: ${result}")
+    endif()
+    return()
+endif()
+if(case STREQUAL "sync")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "PATH=${test_dir}/void"
+        "${test_dir}/client/${exe}" sync "${test_dir}"
+        WORKING_DIRECTORY "${test_dir}/void" RESULT_VARIABLE result)
+    if(NOT result STREQUAL "0")
+        message(FATAL_ERROR "Recoll inventory sync test failed: ${result}")
+    endif()
+    return()
+endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env
     "PATH=${test_dir}/void" "RECOLL_CONFDIR=${test_dir}/void" "RECOLL_DATADIR=${test_dir}/void"
     "PYTHONPATH=${test_dir}/void" "${test_dir}/client/${exe}" "${test_dir}"

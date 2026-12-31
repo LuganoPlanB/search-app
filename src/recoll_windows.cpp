@@ -5,6 +5,7 @@
 #include <bcrypt.h>
 
 #include <array>
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <string_view>
@@ -340,6 +341,60 @@ planb_search_status index_windows(const planb_search_content &content,
     if (result.code != PLANB_SEARCH_OK || output.exit_code == 0)
         return result;
     return recoll_error(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_RECOLL_PROCESS_FAILED);
+}
+
+bool path_within(const fs::path &parent, const fs::path &child) {
+    return is_inside(parent, child);
+}
+
+planb_search_status apply_sync_batch(const planb_search_content &content,
+    const std::vector<fs::path> &paths, bool remove, const planb_search_content_run &run,
+    std::vector<bool> &succeeded) {
+    const auto diagnostics = content.profile / L"planb-index-diagnostics.txt";
+    std::vector<std::wstring> arguments{L"-c", content.profile.native()};
+    if (remove) {
+        arguments.emplace_back(L"-e");
+    } else {
+        if (!DeleteFileW(diagnostics.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND)
+            return win_error();
+        arguments.insert(arguments.end(), {L"--diagsfile", diagnostics.native(), L"-i", L"-f", L"-Z"});
+    }
+    arguments.emplace_back(L"--");
+    for (const auto &path : paths)
+        arguments.push_back(path.native());
+    ProcessOutput output;
+    const auto result = run_process(content, content.bundle / L"recollindex.exe", arguments, run, output);
+    if (result.code != PLANB_SEARCH_OK)
+        return result;
+    if (output.exit_code != 0)
+        return recoll_error(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_RECOLL_PROCESS_FAILED);
+    succeeded.assign(paths.size(), true);
+    if (remove)
+        return result;
+
+    // The pinned CLI reports skipped and failed documents separately from its
+    // process exit code. An unreadable or unattributable report invalidates the batch.
+    std::ifstream input(diagnostics, std::ios::binary);
+    if (!input)
+        return recoll_error(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_RECOLL_PROTOCOL_ERROR);
+    std::string line;
+    size_t read = 0;
+    while (std::getline(input, line)) {
+        read += line.size() + 1;
+        const auto start = line.find(' ');
+        const auto end = line.find(" | ");
+        if (read > output_limit || start == std::string::npos || end <= start ||
+            end == std::string::npos)
+            return recoll_error(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_RECOLL_PROTOCOL_ERROR);
+        const auto source = fs::u8path(line.begin() + start + 1, line.begin() + end).make_preferred();
+        const auto failed = std::find(paths.begin(), paths.end(), source);
+        if (failed == paths.end())
+            return recoll_error(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_RECOLL_PROTOCOL_ERROR);
+        if (!line.starts_with("Ok "))
+            succeeded[static_cast<std::size_t>(failed - paths.begin())] = false;
+    }
+    return input.eof() && !input.bad() ? result :
+        recoll_error(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_RECOLL_PROTOCOL_ERROR);
 }
 
 planb_search_status query_windows(const planb_search_content &content, const std::string &text,

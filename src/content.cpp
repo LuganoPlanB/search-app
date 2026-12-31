@@ -2,6 +2,7 @@
 #include "recoll_response.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 using namespace planb::content;
@@ -10,6 +11,10 @@ static_assert(sizeof(planb_search_content_options) == PLANB_SEARCH_CONTENT_OPTIO
 static_assert(sizeof(planb_search_content_run) == PLANB_SEARCH_CONTENT_RUN_V1_SIZE);
 static_assert(sizeof(planb_search_content_query_options) == PLANB_SEARCH_CONTENT_QUERY_OPTIONS_V1_SIZE);
 static_assert(sizeof(planb_search_content_hit) == PLANB_SEARCH_CONTENT_HIT_V1_SIZE);
+static_assert(sizeof(planb_search_content_sync_options) == PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V2_SIZE);
+static_assert(offsetof(planb_search_content_sync_options, progress) == PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V1_SIZE);
+static_assert(sizeof(planb_search_content_sync_info) == PLANB_SEARCH_CONTENT_SYNC_INFO_V2_SIZE);
+static_assert(offsetof(planb_search_content_sync_info, recovery_flags) == PLANB_SEARCH_CONTENT_SYNC_INFO_V1_SIZE);
 
 struct planb_search_content_report {
     std::string json;
@@ -120,7 +125,44 @@ planb_search_status planb_search_content_index(planb_search_content *content,
         if (!valid_path(files[i].path, files[i].path_units))
             return status(PLANB_SEARCH_INVALID_ARGUMENT);
 #ifdef _WIN32
-    return run_on_profile(*content, input, [&] { return index_windows(*content, files, count, input); });
+    return run_on_profile(*content, input, [&] {
+        return load_sync_state(*content) ? status(PLANB_SEARCH_INVALID_ARGUMENT) :
+            index_windows(*content, files, count, input);
+    });
+#else
+    return status(PLANB_SEARCH_UNSUPPORTED);
+#endif
+}
+
+planb_search_status planb_search_content_sync(planb_search_content *content,
+    const planb_search_content_sync_options *options, const planb_search_content_run *run,
+    planb_search_content_sync_info *out) {
+    planb_search_content_sync_options input{};
+    planb_search_content_run timing{};
+    planb_search_content_sync_info result{};
+    uint32_t options_size = 0, out_size = 0;
+    if (options)
+        std::memcpy(&options_size, options, sizeof(options_size));
+    if (out)
+        std::memcpy(&out_size, out, sizeof(out_size));
+    if (!content || options_size < PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V1_SIZE ||
+        out_size < PLANB_SEARCH_CONTENT_SYNC_INFO_V1_SIZE)
+        return status(PLANB_SEARCH_INVALID_ARGUMENT);
+    const bool extended = options_size >= PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V2_SIZE;
+    const auto flags = extended ? PLANB_SEARCH_CONTENT_SYNC_JOURNAL | PLANB_SEARCH_CONTENT_SYNC_MAINTENANCE : 0u;
+    std::memcpy(&input, options, extended ? PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V2_SIZE :
+        PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V1_SIZE);
+    if ((input.flags & ~flags) ||
+        !valid_path(input.root_path, input.root_path_units) || !read_run(run, timing))
+        return status(PLANB_SEARCH_INVALID_ARGUMENT);
+#ifdef _WIN32
+    result.size = out_size >= PLANB_SEARCH_CONTENT_SYNC_INFO_V2_SIZE ?
+        PLANB_SEARCH_CONTENT_SYNC_INFO_V2_SIZE : PLANB_SEARCH_CONTENT_SYNC_INFO_V1_SIZE;
+    const auto code = run_on_profile(*content, timing, [&] {
+        return sync_windows(*content, input, timing, result);
+    });
+    std::memcpy(out, &result, result.size);
+    return code;
 #else
     return status(PLANB_SEARCH_UNSUPPORTED);
 #endif
@@ -148,14 +190,56 @@ planb_search_status planb_search_content_query(planb_search_content *content,
         const auto query = input.mode == PLANB_SEARCH_CONTENT_LITERAL ? literal_terms(text) : std::string(text);
         if (query.empty())
             return status(PLANB_SEARCH_INVALID_ARGUMENT);
-        ProcessOutput output;
-        const auto result = query_windows(*content, query, input, timing, output);
-        if (result.code != PLANB_SEARCH_OK)
-            return result;
         auto page = std::make_unique<planb_search_content_results>();
         page->location_kind = input.location_kind == 0 ? PLANB_SEARCH_CONTENT_LOCATION_PAGE : input.location_kind;
-        if (!parse_recoll_output(output.text, input.offset, input.limit + 1, page->hits))
-            return status(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_DOMAIN_RECOLL, PLANB_SEARCH_RECOLL_PROTOCOL_ERROR);
+        const auto managed = load_sync_state(*content);
+        if (managed && managed->index_commits == 0) {
+            *out = page.release();
+            return status(PLANB_SEARCH_OK);
+        }
+        auto raw = input;
+        uint32_t visible_offset = input.offset;
+        if (managed) {
+            raw.offset = 0;
+            raw.limit = PLANB_SEARCH_CONTENT_PAGE_MAX;
+        }
+        using Clock = std::chrono::steady_clock;
+        const auto deadline = Clock::now() + std::chrono::milliseconds(timing.timeout_ms);
+        for (;;) {
+            const auto time_left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+            if (time_left.count() <= 0)
+                return status(PLANB_SEARCH_TIMED_OUT);
+            timing.timeout_ms = static_cast<uint32_t>(time_left.count());
+            ProcessOutput output;
+            const auto result = query_windows(*content, query, raw, timing, output);
+            if (result.code != PLANB_SEARCH_OK)
+                return result;
+            std::vector<ContentHit> rows;
+            if (!parse_recoll_output(output.text, raw.offset, raw.limit + 1, rows))
+                return status(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_DOMAIN_RECOLL, PLANB_SEARCH_RECOLL_PROTOCOL_ERROR);
+            if (!managed) {
+                page->hits = std::move(rows);
+                break;
+            }
+            for (auto &row : rows) {
+                if (timing.cancel && timing.cancel(timing.context))
+                    return status(PLANB_SEARCH_CANCELLED);
+                if (!sync_hit_visible(*managed, row.url))
+                    continue;
+                if (visible_offset) {
+                    --visible_offset;
+                } else {
+                    page->hits.push_back(std::move(row));
+                    if (page->hits.size() > input.limit)
+                        break;
+                }
+            }
+            if (page->hits.size() > input.limit || rows.size() <= raw.limit)
+                break;
+            if (raw.offset > static_cast<uint32_t>(std::numeric_limits<int>::max()) - 2 * raw.limit - 2)
+                return status(PLANB_SEARCH_IO_ERROR, PLANB_SEARCH_DOMAIN_RECOLL, PLANB_SEARCH_RECOLL_OUTPUT_LIMIT);
+            raw.offset += static_cast<uint32_t>(rows.size());
+        }
         page->has_more = page->hits.size() > input.limit;
         if (page->has_more)
             page->hits.pop_back();

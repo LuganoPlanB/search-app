@@ -210,6 +210,60 @@ PLANB_SEARCH_API planb_search_status planb_search_content_index(
     planb_search_content *content, const planb_search_content_file *files, size_t count,
     const planb_search_content_run *run);
 
+#define PLANB_SEARCH_CONTENT_SYNC_JOURNAL UINT32_C(1)
+#define PLANB_SEARCH_CONTENT_SYNC_MAINTENANCE UINT32_C(2)
+#define PLANB_SEARCH_CONTENT_SYNC_BEFORE_PROVIDER UINT32_C(1)
+#define PLANB_SEARCH_CONTENT_SYNC_AFTER_PROVIDER UINT32_C(2)
+#define PLANB_SEARCH_CONTENT_SYNC_AFTER_BATCH UINT32_C(3)
+#define PLANB_SEARCH_CONTENT_SYNC_BEFORE_GENERATION UINT32_C(4)
+#define PLANB_SEARCH_CONTENT_SYNC_AFTER_GENERATION UINT32_C(5)
+
+/* Notifications run on the calling thread under the profile lock.
+ * The callback must return normally and must not reenter the profile. */
+typedef void (*planb_search_content_sync_progress_fn)(uint32_t phase, void *context);
+
+typedef struct planb_search_content_sync_options {
+    uint32_t size;
+    uint32_t flags;
+    const uint16_t *root_path;
+    size_t root_path_units;
+    planb_search_content_sync_progress_fn progress;
+    void *context;
+} planb_search_content_sync_options;
+#define PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V1_SIZE UINT32_C(24)
+#define PLANB_SEARCH_CONTENT_SYNC_OPTIONS_V2_SIZE UINT32_C(40)
+
+#define PLANB_SEARCH_CONTENT_COVERAGE_UNKNOWN UINT32_C(0)
+#define PLANB_SEARCH_CONTENT_COVERAGE_COMPLETE UINT32_C(1)
+#define PLANB_SEARCH_CONTENT_COVERAGE_PARTIAL UINT32_C(2)
+#define PLANB_SEARCH_CONTENT_COVERAGE_OFFLINE UINT32_C(3)
+#define PLANB_SEARCH_CONTENT_SYNC_RECONCILED UINT64_C(1)
+#define PLANB_SEARCH_CONTENT_SYNC_JOURNAL_SOURCE UINT64_C(2)
+#define PLANB_SEARCH_CONTENT_SYNC_JOURNAL_GAP UINT64_C(4)
+typedef struct planb_search_content_sync_info {
+    uint32_t size;
+    uint32_t coverage;
+    uint64_t processed_generation; /* Last fully processed inventory in this profile. */
+    uint64_t index_commits;         /* Successful targeted provider batches. */
+    uint64_t inspected;             /* Source occurrences checked in this call. */
+    uint64_t submitted;             /* Occurrences handed to the indexer in this call. */
+    uint64_t removed;               /* Occurrences explicitly purged in this call. */
+    uint64_t failed;                /* Eligible occurrences with unresolved work. */
+    uint64_t files_read;            /* Occurrences read directly by the SDK for fingerprinting. */
+    uint64_t bytes_read;            /* Bytes read for those fingerprints, excluding Recoll's reads. */
+    uint64_t recovery_flags;
+} planb_search_content_sync_info;
+#define PLANB_SEARCH_CONTENT_SYNC_INFO_V1_SIZE UINT32_C(72)
+#define PLANB_SEARCH_CONTENT_SYNC_INFO_V2_SIZE UINT32_C(80)
+
+/* Bind a fresh content profile to one absolute local folder and synchronize
+ * the current ffssw inventory. Use the same folder on subsequent calls.
+ * The SDK may return PARTIAL with progress. A managed profile accepts only
+ * sync writes. Set out->size. See the SDK guide for its source policy. */
+PLANB_SEARCH_API planb_search_status planb_search_content_sync(planb_search_content *content,
+    const planb_search_content_sync_options *options, const planb_search_content_run *run,
+    planb_search_content_sync_info *out);
+
 #define PLANB_SEARCH_CONTENT_LITERAL UINT32_C(0)
 #define PLANB_SEARCH_CONTENT_RECOLL_SYNTAX UINT32_C(1)
 #define PLANB_SEARCH_CONTENT_LOCATION_UNKNOWN UINT32_C(0)

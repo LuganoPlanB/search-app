@@ -152,6 +152,74 @@ files and their archive members in that profile. Recoll may commit some
 changes before an error or cancellation, so retry the same selection when
 appropriate. The filename cursor continues to represent physical files.
 
+For incremental indexing, call `planb_search_content_sync` with a fresh
+profile and the absolute path of a local folder. Each managed profile is
+bound to that folder and its filesystem identity. Keep the profile and
+Recoll bundle outside the indexed folder. Only sync writes are admitted
+after binding. ffssw supplies a bounded inventory of physical occurrences
+without requiring elevation. Recoll receives targeted `-i` and `-e` batches.
+The SDK retains independent paths for hard-link occurrences and uses each
+source's volume ID, file ID, size, last write and change times to skip
+unchanged extraction.
+
+The managed profile accepts regular readable files with these final extensions,
+compared case-insensitively: CSV, DOCX, EML, EPUB, HTM, HTML, MD, ODF, ODP,
+ODS, ODT, PDF, PPTX, RTF, TXT, XLSX, XML and ZIP. A format can still require
+an optional Recoll overlay. Dot-prefixed, hidden and system descendants,
+reparse points and indirect paths are excluded. The same source admission
+checks apply during extraction and to the outer file of each returned hit.
+The SDK excludes absent, unreadable and changed source versions from pages
+until the applicable successful index update. The offset and page limit
+apply to the remaining hits.
+
+Set `planb_search_content_sync_info.size` before calling. The processed
+generation advances after a complete inventory is applied. The index commit
+counter advances for completed provider batches. Per-call counts distinguish
+source inspections, actual SDK fingerprint reads (files and bytes), occurrences
+submitted for Recoll extraction, and removals. The fingerprint counters exclude
+Recoll's own reads. An ordinary unchanged pass reads no source bytes and
+submits no Recoll work. Scheduled maintenance, an explicit maintenance request,
+recovery after interrupted coverage, and live journal hints can trigger
+fingerprint reads. A matching fingerprint on an otherwise unchanged source
+avoids extraction during those checks.
+An incomplete inventory can update covered paths and retains index records
+for unconfirmed absences. A provider batch can commit partially before an
+error. The SDK records the pending versions before invoking Recoll and retains
+failed or interrupted work for the next sync. Targeted Recoll commands do not
+rebuild stemming or spelling dictionaries. Managed literal queries use the
+existing non-stemming mode.
+The profile keeps a durable managed binding independent of its index state.
+If the state is missing or corrupt, queries and writes fail closed.
+
+Source operations persist intent before calling Recoll and acknowledge each
+targeted batch separately from the processed generation. Pending operations
+replay against the current ffssw inventory. Failed provider operations retry
+individually on the next sync, with three attempts per unchanged source
+version. Successful removals retain tombstones. An offline or replaced root
+retains its last committed records and suppresses its hits. Only a complete
+inventory can confirm an absence. An incomplete inventory keeps unconfirmed
+records, including disjoint inaccessible subtrees. Query admission still
+checks the current source path and permissions.
+
+Use the V2 sync options and info sizes to select recovery behavior and
+receive recovery flags. `PLANB_SEARCH_CONTENT_SYNC_JOURNAL` opts into ffssw
+NTFS journal observation when the host grants volume access. ffssw retains
+the volume snapshot across calls and reports journal gaps. The SDK limits
+all content operations to the selected folder and uses an ordinary ffssw
+folder inventory when the live source is unavailable. It never requests
+elevation or changes the journal. Ordinary folder passes use live source
+identity and timestamps to detect changes. The first complete generation
+after an offline or partial inventory, detected journal gaps, and every
+32nd complete generation revalidate source fingerprints. The SDK also
+validates live write hints when the source's ordinary metadata matches.
+Identical validated sources need no Recoll extraction.
+
+`PLANB_SEARCH_CONTENT_SYNC_MAINTENANCE` revalidates fingerprints now, retries
+exhausted operations, and compacts tombstones after a successful complete
+inventory. It issues the same targeted Recoll commands. A progress callback
+can observe batch and generation commit boundaries and must return normally
+without calling back into the content handle.
+
 Use `planb_search_content_query` after indexing. Pass UTF-8 input of up to
 4,096 bytes. `PLANB_SEARCH_CONTENT_LITERAL` searches all the supplied terms,
 treats ASCII punctuation as separators and preserves Unicode text. For an
