@@ -5,6 +5,11 @@ C or C++ clients to the installed `PlanB::Search` target. Use
 `<planb/search.h>` from C or `<planb/search.hpp>` for C++20 RAII handles.
 See [the API contract](docs/search-api.md).
 
+`libplanb-llm` verifies and resolves shared local model files. Link C++ clients
+to the installed `PlanB::LLM` target. The Linux build requires OpenSSL Crypto
+development files. Use `-DPLANB_BUILD_SEARCH=OFF` for a standalone LLM library
+build without the libffssw archive. See [shared model storage](docs/model-storage.md).
+
 ## Build and install
 
 CMake 3.25 and Ninja are required for the versioned presets. Use a Windows x64

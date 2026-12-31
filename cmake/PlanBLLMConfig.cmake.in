@@ -1,0 +1,8 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+if(@PLANB_LLM_OPENSSL@)
+    find_dependency(OpenSSL COMPONENTS Crypto)
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/PlanBLLMTargets.cmake")
+check_required_components(PlanBLLM)

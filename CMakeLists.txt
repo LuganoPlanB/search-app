@@ -4,7 +4,26 @@ project(PlanBSearch VERSION 0.1.0 DESCRIPTION "PlanB Search SDK" LANGUAGES C CXX
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 include(CTest)
-include(cmake/ffssw.cmake)
+option(PLANB_BUILD_SEARCH "Build the search SDK and its backend" ON)
+include(cmake/llm.cmake)
+if(PLANB_BUILD_SEARCH)
+    include(cmake/ffssw.cmake)
+endif()
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    if(PLANB_BUILD_SEARCH)
+        set(installed_test sdk.installed-consumers)
+    else()
+        set(installed_test llm.installed-consumer)
+    endif()
+    configure_file(tests/installed.cmake.in tests/installed.cmake @ONLY)
+    add_test(NAME ${installed_test} COMMAND ${CMAKE_COMMAND}
+        "-Dconfig=$<CONFIG>" "-Dinstall_bindir=${CMAKE_INSTALL_BINDIR}"
+        -P "${CMAKE_CURRENT_BINARY_DIR}/tests/installed.cmake")
+    set_tests_properties(${installed_test} PROPERTIES TIMEOUT 150)
+endif()
+if(NOT PLANB_BUILD_SEARCH)
+    return()
+endif()
 find_package(Threads REQUIRED)
 
 add_library(planb-search SHARED src/search.cpp src/content.cpp src/recoll_response.cpp
@@ -60,12 +79,6 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigVersion.cmake" DESTINATION "${package_dir}")
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
-    configure_file(tests/installed.cmake.in tests/installed.cmake @ONLY)
-    add_test(NAME sdk.installed-consumers COMMAND ${CMAKE_COMMAND}
-        "-Dconfig=$<CONFIG>" "-Dinstall_bindir=${CMAKE_INSTALL_BINDIR}"
-        -P "${CMAKE_CURRENT_BINARY_DIR}/tests/installed.cmake")
-    set_tests_properties(sdk.installed-consumers PROPERTIES TIMEOUT 150)
-
     add_executable(search_cursor_tests tests/search_cursor.cpp)
     target_compile_features(search_cursor_tests PRIVATE cxx_std_20)
     target_compile_definitions(search_cursor_tests PRIVATE

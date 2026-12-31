@@ -2,6 +2,17 @@ cmake_minimum_required(VERSION 3.25)
 project(PlanBInstalledClients LANGUAGES C CXX)
 
 enable_testing()
+find_package(PlanBLLM 0.1.0 EXACT CONFIG REQUIRED PATHS "${PLANB_TEST_PREFIX}" NO_DEFAULT_PATH)
+add_executable(installed_llm ../models.cpp)
+set_target_properties(installed_llm PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(installed_llm PRIVATE PlanB::LLM)
+add_test(NAME llm.installed-resolver COMMAND installed_llm resolution)
+add_test(NAME llm.installed-import COMMAND installed_llm import)
+
+option(PLANB_TEST_SEARCH "Check installed search SDK clients" ON)
+if(NOT PLANB_TEST_SEARCH)
+    return()
+endif()
 find_package(PlanBSearch 0.1.0 EXACT CONFIG REQUIRED PATHS "${PLANB_TEST_PREFIX}" NO_DEFAULT_PATH)
 
 add_executable(installed_c engine.c)
