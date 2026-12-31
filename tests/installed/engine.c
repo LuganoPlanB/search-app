@@ -1,6 +1,7 @@
 #include <planb/search.h>
 #include <planb/semantic.h>
 #include <planb/predicates.h>
+#include <planb/media.h>
 
 #include <stdio.h>
 
@@ -87,5 +88,21 @@ int main(void) {
     CHECK(planb_search_predicates_preview(NULL, NULL).code == PLANB_SEARCH_INVALID_ARGUMENT);
     CHECK(planb_search_hybrid_open_predicates(NULL, NULL, NULL, &hybrid).code == PLANB_SEARCH_INVALID_ARGUMENT);
     planb_search_predicates_release(predicates);
+    planb_search_media_capability media = {sizeof(media), 0, 0, {0}};
+    CHECK(planb_search_media_probe(NULL, &media).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(!media.flags && !media.release_version[0]);
+    planb_search_media_index *media_index = NULL;
+    planb_search_media_results *media_results = NULL;
+    planb_search_media_hit media_hit = {sizeof(media_hit), 0, {{0}, {0}}, 0, 0, {0}};
+    const planb_search_utf8_view no_text = {NULL, 0};
+    CHECK(planb_search_media_index_open(NULL, &media_index).code == PLANB_SEARCH_INVALID_ARGUMENT && !media_index);
+    CHECK(planb_search_media_transcribe(NULL, NULL, NULL, NULL).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(planb_search_media_index_remove(NULL, no_text).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    CHECK(planb_search_media_query(NULL, no_text, 1, &media_results).code == PLANB_SEARCH_INVALID_ARGUMENT &&
+        !media_results);
+    CHECK(planb_search_media_results_count(media_results) == 0);
+    CHECK(planb_search_media_results_hit(NULL, 0, &media_hit).code == PLANB_SEARCH_INVALID_ARGUMENT);
+    planb_search_media_results_release(media_results);
+    planb_search_media_index_release(media_index);
     return 0;
 }

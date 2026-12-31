@@ -34,7 +34,8 @@ find_package(Threads REQUIRED)
 
 set(search_sources src/search.cpp src/content.cpp src/recoll_response.cpp
     src/sync_state.cpp src/hybrid.cpp src/hybrid_merge.cpp src/hybrid_progress.cpp src/hybrid_sources.cpp
-    src/semantic.cpp src/semantic_storage.cpp src/predicates.cpp)
+    src/semantic.cpp src/semantic_storage.cpp src/predicates.cpp
+    src/media.cpp src/media_job.cpp src/media_process.cpp src/media_srt.cpp src/media_index.cpp)
 set(search_dependencies ffssw Threads::Threads PlanB::LLM)
 set(search_definitions PLANB_SEARCH_BUILDING_DLL "PLANB_FFSSW_VERSION=\"${PLANB_FFSSW_VERSION}\"")
 if(WIN32)
@@ -75,7 +76,8 @@ set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/PlanBSearch")
 install(TARGETS planb-search EXPORT PlanBSearchTargets)
 install(TARGETS ffssw RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES include/planb/search.h include/planb/search.hpp include/planb/semantic.h include/planb/predicates.h
+install(FILES include/planb/search.h include/planb/search.hpp include/planb/semantic.h
+    include/planb/predicates.h include/planb/media.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/planb)
 install(FILES docs/search-api.md docs/retrieval-evaluation-v1.md docs/retrieval-held-out-v2.md
     docs/retrieval-joint-v3.md
@@ -95,6 +97,42 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigVersion.cmake" DESTINATION "${package_dir}")
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(search_media_tests tests/search_media.cpp src/media_job.cpp)
+    target_include_directories(search_media_tests PRIVATE src)
+    target_link_libraries(search_media_tests PRIVATE PlanB::Search ${search_dependencies})
+    add_executable(search_media_cli_fixture tests/search_media_cli.cpp)
+    target_compile_features(search_media_cli_fixture PRIVATE cxx_std_20)
+    target_link_libraries(search_media_cli_fixture PRIVATE Threads::Threads)
+    add_executable(search_media_integration_tests tests/search_media_integration.cpp
+        src/media.cpp src/media_job.cpp src/media_index.cpp src/media_process.cpp
+        src/media_srt.cpp src/semantic_storage.cpp)
+    target_compile_definitions(search_media_integration_tests PRIVATE PLANB_SEARCH_BUILDING_DLL)
+    target_include_directories(search_media_integration_tests PRIVATE src)
+    target_link_libraries(search_media_integration_tests PRIVATE PlanB::LLM Threads::Threads)
+    if(WIN32)
+        target_link_libraries(search_media_integration_tests PRIVATE ffssw advapi32)
+    endif()
+    foreach(mode IN ITEMS integration failures)
+        add_test(NAME sdk.media-${mode} COMMAND ${CMAKE_COMMAND}
+            "-Ddriver=$<TARGET_FILE:search_media_integration_tests>"
+            "-Dfixture=$<TARGET_FILE:search_media_cli_fixture>" "-Dmode=${mode}"
+            "-Dscratch=${CMAKE_CURRENT_BINARY_DIR}/media-${mode}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_media_integration.cmake")
+        set_tests_properties(sdk.media-${mode} PROPERTIES TIMEOUT 25)
+    endforeach()
+    add_test(NAME sdk.media-probe COMMAND ${CMAKE_COMMAND}
+        "-Ddriver=$<TARGET_FILE:search_media_tests>"
+        "-Dfixture=$<TARGET_FILE:search_media_cli_fixture>"
+        "-Dscratch=${CMAKE_CURRENT_BINARY_DIR}/media-probe"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_media_probe.cmake")
+    add_test(NAME sdk.media-job COMMAND search_media_tests job
+        "${CMAKE_CURRENT_BINARY_DIR}/media-job")
+    set_tests_properties(sdk.media-job sdk.media-probe PROPERTIES TIMEOUT 20)
+    if(WIN32)
+        set_tests_properties(sdk.media-job sdk.media-probe PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
+    endif()
+
     add_executable(search_cursor_tests tests/search_cursor.cpp)
     target_compile_features(search_cursor_tests PRIVATE cxx_std_20)
     target_compile_definitions(search_cursor_tests PRIVATE

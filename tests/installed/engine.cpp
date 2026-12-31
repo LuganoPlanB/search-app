@@ -1,10 +1,12 @@
 #include <planb/search.h>
 #include <planb/search.hpp>
+#include <planb/media.h>
 
 #include <array>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 #define CHECK(expression) do { \
@@ -125,5 +127,30 @@ int main() {
     CHECK(std::u16string(row.path, row.path + row.path_units) == u"CMakeCache.txt");
     CHECK(hybrid.next(5000).info().type == PLANB_SEARCH_HYBRID_FINAL);
     CHECK(!hybrid.next(0));
+
+    const auto media_parent = std::filesystem::current_path();
+    const auto media_watch = media_parent / "media-consumer-watched";
+    const auto media_profile = media_parent / "media-consumer-private";
+    std::filesystem::create_directories(media_watch);
+    const auto watch_utf8 = media_watch.u8string();
+    const auto profile_utf8 = media_profile.u8string();
+    const std::string profile_text(profile_utf8.begin(), profile_utf8.end());
+    const planb_search_utf8_view watch_path{reinterpret_cast<const char*>(watch_utf8.data()), watch_utf8.size()};
+    const planb_search_media_index_options media_options{sizeof(media_options), 0, profile_text.c_str(),
+        &watch_path, 1, [](void*, const planb_search_media_source*) { return 0; }, nullptr};
+    planb_search_media_index *raw_media = nullptr;
+    CHECK(planb_search_media_index_open(&media_options, &raw_media).code == PLANB_SEARCH_OK && raw_media);
+    std::unique_ptr<planb_search_media_index, decltype(&planb_search_media_index_release)>
+        media(raw_media, planb_search_media_index_release);
+    planb_search_media_results *raw_results = nullptr;
+    CHECK(planb_search_media_query(media.get(), {"absent", 6}, 4, &raw_results).code == PLANB_SEARCH_OK &&
+        raw_results);
+    std::unique_ptr<planb_search_media_results, decltype(&planb_search_media_results_release)>
+        results(raw_results, planb_search_media_results_release);
+    CHECK(planb_search_media_results_count(results.get()) == 0);
+    results.reset();
+    media.reset();
+    std::filesystem::remove_all(media_profile);
+    std::filesystem::remove(media_watch);
     return 0;
 }

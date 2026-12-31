@@ -140,9 +140,10 @@ bool readable_source(const fs::path &path) {
 #endif
 }
 
-PrivateStorage::PrivateStorage(fs::path directory, StorageMode mode) : directory_(std::move(directory)) {
+PrivateStorage::PrivateStorage(fs::path directory, StorageMode mode, std::string stem)
+    : directory_(std::move(directory)), stem_(std::move(stem)) {
     private_directory(directory_, mode);
-    const auto lockfile = directory_ / "passages.lock";
+    const auto lockfile = directory_ / (stem_ + ".lock");
 #ifdef _WIN32
     const auto raw = CreateFileW(lockfile.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
         mode == StorageMode::existing ? OPEN_EXISTING : OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -186,8 +187,8 @@ PrivateStorage::~PrivateStorage() {
 #endif
 }
 
-fs::path PrivateStorage::active() const { return directory_ / "passages.v1"; }
-fs::path PrivateStorage::pending() const { return directory_ / "passages.pending"; }
+fs::path PrivateStorage::active() const { return directory_ / (stem_ + ".v1"); }
+fs::path PrivateStorage::pending() const { return directory_ / (stem_ + ".pending"); }
 
 void PrivateStorage::discard_pending() { fs::remove(pending()); }
 

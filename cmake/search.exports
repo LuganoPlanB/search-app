@@ -47,6 +47,15 @@
         planb_search_predicates_preview;
         planb_search_predicates_release;
         planb_search_hybrid_open_predicates;
+        planb_search_media_probe;
+        planb_search_media_index_open;
+        planb_search_media_index_release;
+        planb_search_media_transcribe;
+        planb_search_media_index_remove;
+        planb_search_media_query;
+        planb_search_media_results_count;
+        planb_search_media_results_hit;
+        planb_search_media_results_release;
     local:
         *;
 };

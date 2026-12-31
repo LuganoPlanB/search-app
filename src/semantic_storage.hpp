@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 
 namespace planb::semantic {
 
@@ -10,7 +11,8 @@ enum class StorageMode { create_or_open, existing };
 
 class PrivateStorage {
 public:
-    explicit PrivateStorage(std::filesystem::path directory, StorageMode mode = StorageMode::create_or_open);
+    explicit PrivateStorage(std::filesystem::path directory, StorageMode mode = StorageMode::create_or_open,
+                            std::string stem = "passages");
     ~PrivateStorage();
     PrivateStorage(const PrivateStorage &) = delete;
     PrivateStorage &operator=(const PrivateStorage &) = delete;
@@ -23,6 +25,7 @@ public:
 
 private:
     std::filesystem::path directory_;
+    std::string stem_;
 #ifdef _WIN32
     void *lock_ = nullptr;
 #else

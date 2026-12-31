@@ -43,6 +43,12 @@ target_compile_definitions(installed_cpp PRIVATE PLANB_TEST_EXPECT_REGEX=$<BOOL:
 target_link_libraries(installed_cpp PRIVATE PlanB::Search)
 add_test(NAME sdk.installed-cpp COMMAND installed_cpp)
 
+# Manual production acceptance. The regular installed test suite uses no speech weights.
+add_executable(installed_media_production EXCLUDE_FROM_ALL media_production.cpp)
+target_compile_features(installed_media_production PRIVATE cxx_std_20)
+target_link_libraries(installed_media_production PRIVATE PlanB::Search)
+set_target_properties(installed_media_production PROPERTIES CXX_EXTENSIONS OFF)
+
 add_executable(installed_commands ../query_commands.cpp)
 set_target_properties(installed_commands PROPERTIES CXX_EXTENSIONS OFF)
 target_link_libraries(installed_commands PRIVATE PlanB::Search PlanB::LLM)

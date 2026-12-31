@@ -456,3 +456,79 @@ publishing any queued filename, lexical or semantic result. Queued semantic
 passages also recheck their profile policy, revision and snapshot. Revocation,
 purge or generation replacement can suppress queued passages. Events already
 delivered own their data until the caller releases them.
+## Transcription capability
+
+Include `<planb/media.h>` and call `planb_search_media_probe` with the absolute
+path, release version, byte count and SHA-256 of an approved Local AI Transcribe
+production executable. Get the version and identity from trusted release
+provenance and keep the installation stable throughout use. The probe verifies
+the executable and invokes its documented `--help`. The capability flag
+reports the presence of the offline GGML and SRT command contract. The probe
+receives no media or model paths and performs no inference. Preview and legacy
+OpenVINO-only executables do not satisfy this contract.
+
+Open a dedicated private media profile with `planb_search_media_index_open`.
+Use an existing trusted local parent for the profile directory and supply
+every local watched root. Keep the profile outside model caches, installations
+and watched roots. One profile owns the index lock until its index and result
+handles are released. Opening or querying a profile does not launch Transcribe.
+
+Call `planb_search_media_transcribe` on a worker with the source path and
+revision from discovery and the approved executable identity. The access
+callback must check that the source version is still current and eligible.
+The SDK also checks OS read access and the file identity and change metadata.
+The job resolves the selected pinned multilingual Whisper GGML file from the
+shared PlanB model registry and Hugging Face cache, or verifies an explicit
+local model path. A cache miss requires a local remedy. The SDK runs one
+offline CPU process with one absolute input, SRT output, closed stdin and a
+private output directory. Output diagnostics stay bounded within the job.
+Separate jobs use separate directories even when their source names match.
+The SDK releases each directory when the job returns.
+
+The private index atomically publishes a validated SRT document after the
+helper exits successfully. Interrupted checkpoints, malformed timestamps and
+failed or cancelled runs publish no cues. The SDK uses a cooperative
+interrupt on Linux and terminates the private process job on Windows when it
+cancels. Link `PlanB::LLM` if creating a cancellation token with
+`planb_llm_cancel_create`. The process timeout covers the helper after local
+verification. Changes during a job block publication.
+
+Query the saved index with `planb_search_media_query` using an exact UTF-8
+substring with ASCII case folding. Each result includes the absolute source
+path, its revision, cue text and start and end milliseconds. Existing
+result handles recheck access and current index membership when a hit is
+read. On media removal, pass its discovery path to
+`planb_search_media_index_remove` to remove its cues and invalidate an
+in-flight publication. The private snapshot survives SDK close and reopen and
+has a 32 MiB logical size limit, with up to 2 MiB of SRT for a source.
+
+### Production verification
+
+The ordinary tests use a model-free CLI fixture. For an explicitly authorized
+production check, use a separately supplied approved executable and its
+release version, byte count and SHA-256 from trusted provenance. Use the
+published pinned Tiny or Turbo GGML weights and a locally installed FFmpeg
+with the `flite` filter. Keep all commands and output outside the Local AI
+Transcribe checkout. On Windows, put the installed SDK runtime DLL directory
+on the loader search path.
+
+Install the SDK to a test prefix. Configure this repository's
+`tests/installed` consumer project with `-DPLANB_TEST_PREFIX=<prefix>` and
+build the `installed_media_production` target. Use an empty disposable
+directory with separate `media` and `profile` paths. Run the following with
+absolute paths and the approved artifact identity. No model is downloaded.
+
+```sh
+ffmpeg -f lavfi -i "flite=text='The garden gate is open. Please return to the garden.':voice=slt" \
+  -ar 16000 -ac 1 -c:a pcm_s16le "/absolute/scratch/media/garden speech.wav"
+/absolute/consumer/installed_media_production "/absolute/approved/local-ai-transcribe" \
+  RELEASE_VERSION BYTE_COUNT SHA256 "/absolute/weights/ggml-tiny.bin" tiny \
+  "/absolute/scratch/media/garden speech.wav" "/absolute/scratch/profile"
+```
+
+The consumer checks the executable capability, indexes the synthetic source,
+reopens the profile and searches for “garden.” It checks the source and cue
+times, removes the source and verifies its previous result is invalidated.
+Record the executable, model, input and SDK artifact digests, host architecture,
+command, exit code and observed timestamps. If the Tiny tier fails the quality
+check, repeat with the approved Turbo tier and retain both results.
