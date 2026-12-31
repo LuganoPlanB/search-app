@@ -1,0 +1,80 @@
+cmake_minimum_required(VERSION 3.25)
+project(PlanBSearch VERSION 0.1.0 DESCRIPTION "PlanB Search SDK" LANGUAGES C CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+include(CTest)
+include(cmake/ffssw.cmake)
+
+add_library(planb-search SHARED src/search.cpp)
+add_library(PlanB::Search ALIAS planb-search)
+target_compile_features(planb-search PRIVATE cxx_std_20)
+target_compile_definitions(planb-search PRIVATE PLANB_SEARCH_BUILDING_DLL
+    "PLANB_FFSSW_VERSION=\"${PLANB_FFSSW_VERSION}\"")
+if(FFSSW_ENABLE_REGEX)
+    target_compile_definitions(planb-search PRIVATE PLANB_SEARCH_ENABLE_REGEX)
+endif()
+target_include_directories(planb-search PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(planb-search PRIVATE ffssw)
+set_target_properties(planb-search PROPERTIES
+    EXPORT_NAME Search VERSION ${PROJECT_VERSION} SOVERSION 1
+    CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+if(WIN32)
+    enable_language(RC)
+    configure_file(cmake/version.rc.in version.rc @ONLY)
+    target_sources(planb-search PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
+    target_link_options(planb-search PRIVATE /PDBALTPATH:planb-search.pdb)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(export_map "${CMAKE_CURRENT_SOURCE_DIR}/cmake/search.exports")
+    target_link_options(planb-search PRIVATE "LINKER:--no-undefined"
+        "LINKER:--version-script=${export_map}")
+    set_property(TARGET planb-search APPEND PROPERTY LINK_DEPENDS "${export_map}")
+    set_target_properties(planb-search PROPERTIES INSTALL_RPATH "$ORIGIN")
+endif()
+
+set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/PlanBSearch")
+install(TARGETS planb-search EXPORT PlanBSearchTargets)
+install(TARGETS ffssw RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES include/planb/search.h include/planb/search.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/planb)
+install(FILES docs/search-api.md DESTINATION ${CMAKE_INSTALL_DATADIR}/planb-search)
+install(FILES "${PLANB_FFSSW_SOURCE}/LICENSE" "${PLANB_FFSSW_SOURCE}/NOTICE"
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/planb-search/libffssw)
+configure_file(cmake/backend-provenance.txt.in backend-provenance.txt @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/backend-provenance.txt"
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/planb-search)
+install(EXPORT PlanBSearchTargets NAMESPACE PlanB:: DESTINATION "${package_dir}")
+configure_package_config_file(cmake/PlanBSearchConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfig.cmake"
+    INSTALL_DESTINATION "${package_dir}")
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigVersion.cmake"
+    COMPATIBILITY SameMinorVersion)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigVersion.cmake" DESTINATION "${package_dir}")
+
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    configure_file(tests/installed.cmake.in tests/installed.cmake @ONLY)
+    add_test(NAME sdk.installed-consumers COMMAND ${CMAKE_COMMAND}
+        "-Dconfig=$<CONFIG>" "-Dinstall_bindir=${CMAKE_INSTALL_BINDIR}"
+        -P "${CMAKE_CURRENT_BINARY_DIR}/tests/installed.cmake")
+    set_tests_properties(sdk.installed-consumers PROPERTIES TIMEOUT 150)
+
+    find_package(Threads REQUIRED)
+    add_executable(search_cursor_tests tests/search_cursor.cpp)
+    target_compile_features(search_cursor_tests PRIVATE cxx_std_20)
+    target_compile_definitions(search_cursor_tests PRIVATE
+        PLANB_TEST_EXPECT_REGEX=$<BOOL:${FFSSW_ENABLE_REGEX}>)
+    target_link_libraries(search_cursor_tests PRIVATE PlanB::Search ffssw Threads::Threads)
+    set_target_properties(search_cursor_tests PROPERTIES CXX_EXTENSIONS OFF)
+    foreach(mode IN ITEMS differential concurrency replacement)
+        add_test(NAME sdk.cursor-${mode} COMMAND search_cursor_tests ${mode})
+        set_tests_properties(sdk.cursor-${mode} PROPERTIES TIMEOUT 45)
+        if(WIN32)
+            set_tests_properties(sdk.cursor-${mode} PROPERTIES ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
+        endif()
+    endforeach()
+endif()

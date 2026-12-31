@@ -1,0 +1,19 @@
+{
+    global:
+        planb_search_get_abi_version;
+        planb_search_get_capabilities;
+        planb_search_engine_open;
+        planb_search_engine_shutdown;
+        planb_search_engine_release;
+        planb_search_root_open;
+        planb_search_root_release;
+        planb_search_query_open;
+        planb_search_query_get_info;
+        planb_search_query_next;
+        planb_search_query_cancel;
+        planb_search_hit_name;
+        planb_search_hit_path;
+        planb_search_query_release;
+    local:
+        *;
+};

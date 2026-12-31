@@ -1,0 +1,6 @@
+dependency=libffssw
+revision=@PLANB_FFSSW_REVISION@
+archive_sha256=@PLANB_FFSSW_SHA256@
+build_version=@PLANB_FFSSW_VERSION@
+abi=2
+regex=@FFSSW_ENABLE_REGEX@
