@@ -6,7 +6,7 @@ include(CMakePackageConfigHelpers)
 include(CTest)
 include(cmake/ffssw.cmake)
 
-add_library(planb-search SHARED src/search.cpp)
+add_library(planb-search SHARED src/search.cpp src/content.cpp src/recoll_response.cpp)
 add_library(PlanB::Search ALIAS planb-search)
 target_compile_features(planb-search PRIVATE cxx_std_20)
 target_compile_definitions(planb-search PRIVATE PLANB_SEARCH_BUILDING_DLL
@@ -22,6 +22,8 @@ set_target_properties(planb-search PROPERTIES
     EXPORT_NAME Search VERSION ${PROJECT_VERSION} SOVERSION 1
     CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 if(WIN32)
+    target_sources(planb-search PRIVATE src/recoll_windows.cpp)
+    target_link_libraries(planb-search PRIVATE bcrypt)
     enable_language(RC)
     configure_file(cmake/version.rc.in version.rc @ONLY)
     target_sources(planb-search PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
@@ -77,4 +79,29 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
         endif()
     endforeach()
+
+    add_executable(search_content_tests tests/search_content.cpp src/recoll_response.cpp)
+    target_include_directories(search_content_tests PRIVATE src)
+    target_compile_features(search_content_tests PRIVATE cxx_std_20)
+    target_link_libraries(search_content_tests PRIVATE PlanB::Search)
+    add_test(NAME sdk.content-contract COMMAND search_content_tests)
+    add_test(NAME sdk.content-protocol COMMAND search_content_tests protocol)
+    if(WIN32)
+        set_tests_properties(sdk.content-contract sdk.content-protocol PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
+        set(PLANB_RECOLL_BUNDLE_ZIP "" CACHE FILEPATH "Pinned Plan A ZIP for native Recoll tests")
+        if(PLANB_RECOLL_BUNDLE_ZIP)
+            foreach(case IN ITEMS bundle retrieval)
+                add_test(NAME sdk.content-${case} COMMAND ${CMAKE_COMMAND}
+                    "-Dcase=${case}"
+                    "-Dbundle_zip=${PLANB_RECOLL_BUNDLE_ZIP}"
+                    "-Dtest_exe=$<TARGET_FILE:search_content_tests>"
+                    "-Dffssw_dll=$<TARGET_FILE:ffssw>"
+                    "-Dsdk_dll=$<TARGET_FILE:planb-search>"
+                    "-Dtest_dir=${CMAKE_CURRENT_BINARY_DIR}/recoll-${case}-fixture"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/recoll_bundle.cmake")
+                set_tests_properties(sdk.content-${case} PROPERTIES TIMEOUT 150)
+            endforeach()
+        endif()
+    endif()
 endif()

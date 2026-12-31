@@ -14,6 +14,16 @@
         planb_search_hit_name;
         planb_search_hit_path;
         planb_search_query_release;
+        planb_search_content_open;
+        planb_search_content_release;
+        planb_search_content_probe;
+        planb_search_content_report_json;
+        planb_search_content_report_release;
+        planb_search_content_index;
+        planb_search_content_query;
+        planb_search_content_results_count;
+        planb_search_content_results_hit;
+        planb_search_content_results_release;
     local:
         *;
 };

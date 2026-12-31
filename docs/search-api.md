@@ -111,3 +111,69 @@ query has its own cursor and never receives pages from the old one.
 
 Before releasing any handle, wait for all calls using that handle to return.
 Native handle pointers are valid only in the process that opened them.
+
+## Optional Recoll profile
+
+The content API uses the Windows x64 Plan A bundle from tree
+`f7f8622381577f6ac809ab5fb62dda60d2f840a0`. The SHA-256 of
+`recoll-headless-windows-x86_64.zip` is
+`bf72550f2d552ef538508a73e94d048b43b823ffa6d0e418017fe772fd7d24e7`.
+Extract it to a trusted application-controlled location. Optional Plan A overlays
+can be extracted there too. Keep each profile in a dedicated directory under
+the current user's private application data directory. Pass both absolute paths
+as native UTF-16 to `planb_search_content_open`. The profile must be outside
+the bundle and should be empty when first opened. The SDK creates the
+configuration, private environment directories and index location there. Close
+the handle before moving or deleting a profile. Its handle is exclusive to that
+directory across processes.
+
+`planb_search_content_open` verifies the pinned core manifest and bootstrap
+files and checks the PE architecture before it creates the profile. Opening a
+filename engine remains independent of content package availability. Content
+open returns `UNSUPPORTED` on Linux. An architecture mismatch or missing core
+file returns `UNSUPPORTED` with a Recoll detail code. File access and process
+startup failures can carry a Win32 `GetLastError` detail.
+
+Run `planb_search_content_probe` to obtain the bundle's schema-1 capability JSON
+including per-pack availability, format state and probe diagnostics. Optional
+pack absence appears in the report. Release the report when finished, including
+when a provider error includes one. Set a deadline of 1–300000 ms for each
+child run and optionally pass a cancellation callback. The SDK starts the
+child directly, restricts its environment and bounds process output. A timeout
+or cancellation terminates the child and its job. A concurrent operation on
+the same handle returns `BUSY`. Cancellation callbacks must avoid calling back
+into the same handle. Wait for active calls to return before releasing it.
+
+## Content indexing and retrieval
+
+Call `planb_search_content_index` with up to 256 explicit absolute file paths
+as native UTF-16. The files are read in place. The command updates the selected
+files and their archive members in that profile. Recoll may commit some
+changes before an error or cancellation, so retry the same selection when
+appropriate. The filename cursor continues to represent physical files.
+
+Use `planb_search_content_query` after indexing. Pass UTF-8 input of up to
+4,096 bytes. `PLANB_SEARCH_CONTENT_LITERAL` searches all the supplied terms,
+treats ASCII punctuation as separators and preserves Unicode text. For an
+explicitly selected Recoll query mode, `PLANB_SEARCH_CONTENT_RECOLL_SYNTAX`
+enables phrases and metadata fields such as `title:`. Both modes return
+typed metadata and at most 128 hits per page. To fetch another page when
+`has_more` is true, add the current hit count to the offset. Keep the profile
+unchanged between page requests for consistent ordering.
+
+The pair `url` and `ipath` identifies a hit within a profile. Preserve both
+as supplied by Recoll, including the complete member path for nested archives.
+An empty `ipath` represents the outer file. `mime_type` describes the hit
+itself. Title, filename and passage can be empty. Passages are plain UTF-8 text
+with display control characters neutralized. Pass strings to the host's text
+rendering API. Request a page or line location when supported by the format.
+The SDK reports `LOCATION_UNKNOWN` with zero if Recoll supplies no positive
+location number. Positive locations are Recoll's passage coordinates.
+Recoll may assemble a passage from text across a page boundary. Use the
+reported page as a navigation hint when displaying such passages.
+
+`planb_search_content_query` transfers a result handle even for a successful
+empty page. Every field view is valid until `planb_search_content_results_release`.
+The results can outlive their profile. Initialize the `size` field before
+reading an individual hit. A provider output limit or invalid row returns an
+error without transferring a result page.

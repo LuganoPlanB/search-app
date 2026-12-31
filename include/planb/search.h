@@ -33,9 +33,13 @@ typedef int32_t planb_search_code;
 #define PLANB_SEARCH_SHUTDOWN ((planb_search_code)9)
 #define PLANB_SEARCH_INTERNAL_ERROR ((planb_search_code)10)
 #define PLANB_SEARCH_BUFFER_TOO_SMALL ((planb_search_code)11)
+#define PLANB_SEARCH_TIMED_OUT ((planb_search_code)12)
+#define PLANB_SEARCH_BUSY ((planb_search_code)13)
 
 #define PLANB_SEARCH_DOMAIN_SDK UINT32_C(0)
 #define PLANB_SEARCH_DOMAIN_FFSSW UINT32_C(1)
+#define PLANB_SEARCH_DOMAIN_RECOLL UINT32_C(2)
+#define PLANB_SEARCH_DOMAIN_WIN32 UINT32_C(3)
 typedef struct planb_search_status {
     planb_search_code code; /* Stable SDK result code. */
     uint32_t domain;       /* Domain of detail. */
@@ -148,6 +152,117 @@ PLANB_SEARCH_API planb_search_status planb_search_hit_name(const planb_search_qu
 PLANB_SEARCH_API planb_search_status planb_search_hit_path(const planb_search_query *query,
     planb_search_entry_id id, uint16_t *buffer, size_t capacity, size_t *required);
 PLANB_SEARCH_API void planb_search_query_release(planb_search_query *query);
+
+/* Optional content backend. Filename engines never open a Recoll profile. */
+typedef struct planb_search_content planb_search_content;
+typedef struct planb_search_content_report planb_search_content_report;
+
+#define PLANB_SEARCH_RECOLL_PACKAGE_MISSING INT32_C(1)
+#define PLANB_SEARCH_RECOLL_PACKAGE_INVALID INT32_C(2)
+#define PLANB_SEARCH_RECOLL_ARCHITECTURE_MISMATCH INT32_C(3)
+#define PLANB_SEARCH_RECOLL_PROFILE_INVALID INT32_C(4)
+#define PLANB_SEARCH_RECOLL_PROCESS_FAILED INT32_C(5)
+#define PLANB_SEARCH_RECOLL_OUTPUT_LIMIT INT32_C(6)
+#define PLANB_SEARCH_RECOLL_PROTOCOL_ERROR INT32_C(7)
+
+typedef struct planb_search_content_options {
+    uint32_t size;
+    uint32_t reserved;
+    const uint16_t *bundle_path;
+    size_t bundle_path_units;
+    const uint16_t *profile_path;
+    size_t profile_path_units;
+} planb_search_content_options;
+#define PLANB_SEARCH_CONTENT_OPTIONS_V1_SIZE UINT32_C(40)
+
+typedef struct planb_search_content_run {
+    uint32_t size;
+    uint32_t timeout_ms; /* 1..300000 milliseconds, covering the whole child run. */
+    planb_search_cancel_fn cancel;
+    void *context;
+} planb_search_content_run;
+#define PLANB_SEARCH_CONTENT_RUN_V1_SIZE UINT32_C(24)
+
+/* Paths are absolute, native Windows UTF-16. The SDK owns the profile directory.
+ * One content handle may hold a given profile at a time. Wait for calls before release. */
+PLANB_SEARCH_API planb_search_status planb_search_content_open(
+    const planb_search_content_options *options, planb_search_content **out);
+PLANB_SEARCH_API void planb_search_content_release(planb_search_content *content);
+
+/* Runs the bundled capability probes. A report can accompany a provider error.
+ * Its UTF-8 JSON bytes are borrowed until the caller releases the report. */
+PLANB_SEARCH_API planb_search_status planb_search_content_probe(
+    planb_search_content *content, const planb_search_content_run *run,
+    planb_search_content_report **out);
+PLANB_SEARCH_API const char *planb_search_content_report_json(
+    const planb_search_content_report *report, size_t *bytes);
+PLANB_SEARCH_API void planb_search_content_report_release(planb_search_content_report *report);
+
+typedef struct planb_search_content_file {
+    const uint16_t *path;
+    size_t path_units;
+} planb_search_content_file;
+
+#define PLANB_SEARCH_CONTENT_BATCH_MAX UINT32_C(256)
+/* Index the given files in place. The command line must fit in 32,767 UTF-16
+ * units. A cancelled or failed index batch may have committed some updates. */
+PLANB_SEARCH_API planb_search_status planb_search_content_index(
+    planb_search_content *content, const planb_search_content_file *files, size_t count,
+    const planb_search_content_run *run);
+
+#define PLANB_SEARCH_CONTENT_LITERAL UINT32_C(0)
+#define PLANB_SEARCH_CONTENT_RECOLL_SYNTAX UINT32_C(1)
+#define PLANB_SEARCH_CONTENT_LOCATION_UNKNOWN UINT32_C(0)
+#define PLANB_SEARCH_CONTENT_LOCATION_PAGE UINT32_C(1)
+#define PLANB_SEARCH_CONTENT_LOCATION_LINE UINT32_C(2)
+#define PLANB_SEARCH_CONTENT_PAGE_MAX UINT32_C(128)
+#define PLANB_SEARCH_CONTENT_TEXT_MAX UINT32_C(4096)
+
+typedef struct planb_search_content_query_options {
+    uint32_t size;
+    uint32_t mode;
+    const char *text;
+    size_t text_bytes;
+    uint32_t offset;
+    uint32_t limit; /* 1..PLANB_SEARCH_CONTENT_PAGE_MAX */
+    uint32_t location_kind; /* PAGE or LINE, zero selects PAGE. */
+    uint32_t reserved;
+} planb_search_content_query_options;
+#define PLANB_SEARCH_CONTENT_QUERY_OPTIONS_V1_SIZE UINT32_C(40)
+
+typedef struct planb_search_utf8_view {
+    const char *data;
+    size_t bytes;
+} planb_search_utf8_view;
+
+typedef struct planb_search_content_hit {
+    uint32_t size;
+    uint32_t location_kind;
+    uint32_t location;
+    uint32_t reserved;
+    planb_search_utf8_view url;
+    planb_search_utf8_view ipath;
+    planb_search_utf8_view mime_type;
+    planb_search_utf8_view title;
+    planb_search_utf8_view filename;
+    planb_search_utf8_view passage;
+} planb_search_content_hit;
+#define PLANB_SEARCH_CONTENT_HIT_V1_SIZE UINT32_C(112)
+
+typedef struct planb_search_content_results planb_search_content_results;
+
+/* Results own their strings and can outlive the content handle. An empty page
+ * is successful. Send literal user input with mode CONTENT_LITERAL. */
+PLANB_SEARCH_API planb_search_status planb_search_content_query(
+    planb_search_content *content, const planb_search_content_query_options *options,
+    const planb_search_content_run *run, planb_search_content_results **out);
+/* Returns the hit count and optionally whether the result has a next page. */
+PLANB_SEARCH_API size_t planb_search_content_results_count(
+    const planb_search_content_results *results, int *has_more);
+/* Set out->size. Views are NUL-terminated UTF-8 and are borrowed from results. */
+PLANB_SEARCH_API planb_search_status planb_search_content_results_hit(
+    const planb_search_content_results *results, size_t index, planb_search_content_hit *out);
+PLANB_SEARCH_API void planb_search_content_results_release(planb_search_content_results *results);
 
 #ifdef __cplusplus
 }
