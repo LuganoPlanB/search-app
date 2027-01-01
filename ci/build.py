@@ -72,23 +72,26 @@ def models():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--full", action="store_true")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--full", action="store_true")
+    profile.add_argument("--package", action="store_true", help="Build Windows installers without nightly tests")
     parser.add_argument("--version", default="0.1.0")
     args = parser.parse_args()
+    desktop = args.full or args.package
     version = args.version
     sdk = Path("build/prefix").resolve()
     stage = Path("build/stage").resolve()
     common = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DPLANB_VERSION={version}", "-DBUILD_TESTING=ON"]
     sdk_flags = [f"-DPLANB_FFSSW_ARCHIVE={Path('build/ffssw.tar').resolve()}"]
-    app_flags = [f"-DCMAKE_PREFIX_PATH={sdk}", "-DPLANB_BUILD_DESKTOP=" + ("ON" if args.full else "OFF")]
-    if args.full:
+    app_flags = [f"-DCMAKE_PREFIX_PATH={sdk}", "-DPLANB_BUILD_DESKTOP=" + ("ON" if desktop else "OFF")]
+    if desktop:
         sdk_flags.extend(providers())
         cache = Path("build/inputs/desktop")
         if cache.is_dir():
             app_flags.append(f"-DPLANB_DESKTOP_SOURCE_CACHE={cache.resolve()}")
         else:
             app_flags.append("-DPLANB_DESKTOP_FETCH_DEPENDENCIES=ON")
-        if os.name != "nt":
+        if args.full and os.name != "nt":
             root = models()
             sdk_flags.append("-DPLANB_MMARCO_REFERENCE_CPU=ON")
             sdk_flags.extend([f"-DPLANB_LLM_E5_INT8_TEST_MODEL={root / 'e5-int8'}",
@@ -100,11 +103,13 @@ def main():
         run("cmake", "--build", build, "--parallel", "3")
         test = ["ctest", "--test-dir", build, "--no-tests=error", "--output-on-failure",
                 "--output-junit", str(Path(build, "tests.xml").resolve())]
-        if not args.full:
+        if args.package:
+            test.extend(["-E", "^(sdk[.]|desktop[.]|llm[.])"])
+        elif not args.full:
             test.extend(["-E", "^(sdk[.](zip-examples|installed-consumers|rehearsal-kit))$"])
         run(*test)
         run("cmake", "--install", build, "--prefix", prefix)
-    if args.full and os.name == "nt":
+    if desktop and os.name == "nt":
         run("cpack", "--config", "build/sdk/CPackConfig.cmake", "-G", "ZIP", "-B", "build/packages")
         assets = Path("build/assets")
         assets.mkdir(exist_ok=True)

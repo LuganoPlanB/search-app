@@ -1,0 +1,39 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: Nightly search checks
+on:
+  schedule:
+    - cron: '17 2 * * *'
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  changes:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=schedule&status=completed&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          if [[ -z "$base" ]]; then
+            base=$(git hash-object -t tree /dev/null)
+          fi
+          git diff --name-only "$base" HEAD -- ':(exclude)docs/**' ':(exclude)*.md' ':(exclude)*.rst' ':(exclude)*.org' > "$RUNNER_TEMP/changes"
+          if [[ -s "$RUNNER_TEMP/changes" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  full:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/checks.yml

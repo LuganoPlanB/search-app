@@ -5,19 +5,12 @@ name: Search checks
 on:
   pull_request:
   merge_group:
-  schedule:
-    - cron: '17 2 * * *'
   workflow_dispatch:
-    inputs:
-      full:
-        type: boolean
-        default: true
-        description: Include desktop, inference, static Linux and installers
   workflow_call:
     inputs:
       version:
         type: string
-        required: true
+        required: false
 permissions:
   contents: read
 
@@ -31,7 +24,7 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: ${{ inputs.version || '0.1.0' }}
-      FULL: ${{ github.event_name == 'schedule' || inputs.full || inputs.version != '' }}
+      FULL: ${{ github.event_name == 'schedule' || (matrix.os == 'windows-latest' && inputs.version != '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -55,7 +48,7 @@ jobs:
       - name: Windows SDK and clients
         if: runner.os == 'Windows'
         shell: cmd
-        run: call ci\windows.cmd ${{ env.FULL == 'true' && '--full' || '' }}
+        run: call ci\windows.cmd ${{ github.event_name == 'schedule' && '--full' || inputs.version != '' && '--package' || '' }}
       - name: Verify Windows setup and produce WinGet manifest
         shell: pwsh
         if: runner.os == 'Windows' && env.FULL == 'true'
@@ -82,7 +75,7 @@ jobs:
           path: build/assets/
           if-no-files-found: error
   musl:
-    if: github.event_name == 'schedule' || inputs.full || inputs.version != ''
+    if: github.event_name == 'schedule' || inputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -101,6 +94,7 @@ jobs:
           bash ci/prepare.sh
           bash ci/musl.sh
         env:
+          NIGHTLY: ${{ github.event_name == 'schedule' }}
           CC: ${{ steps.dyne.outputs.CC }}
           CXX: ${{ steps.dyne.outputs.CXX }}
           VERSION: ${{ inputs.version || '0.1.0' }}

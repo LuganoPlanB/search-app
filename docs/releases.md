@@ -3,10 +3,13 @@
 **Search checks** runs the portable SDK and CLI suites on Ubuntu and
 Windows x64 for pull requests and merge queues. The fast path skips
 model acquisition, desktop builds, packaging and downstream builds.
-At 02:17 UTC every day the full run adds installed consumers, ZIP clients,
+Manual Search checks also run the fast profile. At 02:17 UTC the nightly
+workflow compares main with the previous completed nightly run. It skips
+the full suite when only documentation changed or the tree is unchanged.
+The first nightly checks the existing tree. Full runs add installed consumers, ZIP clients,
 desktop journeys, provider builds, Linux INT8 retrieval and reranking tests,
-Windows packaging, and a static x64 Linux build. Run **Search checks** from
-Actions to repeat either profile. Models stay in the runner workspace.
+Windows packaging, and a static x64 Linux build. Release builds retain package and
+installer checks. Models stay in the runner workspace.
 
 ## Releases
 

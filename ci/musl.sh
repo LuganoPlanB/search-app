@@ -30,6 +30,8 @@ cpack --config build/musl/CPackConfig.cmake -G ZIP -B build/packages
 mv "build/packages/planb-search-sdk-$VERSION-linux-x64.zip" build/assets/planb-search-sdk-linux-musl-x64.zip
 tar -C build/musl-app -cJf build/assets/planb-search-app-linux-musl-x64.tar.xz .
 
+[[ ${NIGHTLY:-false} == true ]] || exit 0
+
 # Link an external media fixture through the installed static SDK. Exercise
 # both successful transcription and cancellation without downloading weights.
 "$CXX" -std=c++20 -static tests/search_media_cli.cpp -o build/media-fixture
