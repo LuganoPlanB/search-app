@@ -42,7 +42,17 @@ def image(machine):
 class Kit(unittest.TestCase):
     def setUp(self):
         private = tempfile.TemporaryDirectory(prefix="rehearsal test ")
-        self.addCleanup(private.cleanup)
+        # Windows may still hold the working directory briefly after job close.
+        def cleanup():
+            for attempt in range(21):
+                try:
+                    private.cleanup()
+                    return
+                except PermissionError:
+                    if os.name != "nt" or attempt == 20:
+                        raise
+                    time.sleep(0.05)
+        self.addCleanup(cleanup)
         self.base = Path(private.name)
         self.spec = self.base / "spec.json"
         self.kit = self.base / "kit"
@@ -114,7 +124,10 @@ class Kit(unittest.TestCase):
             with self.subTest(bad=bad):
                 source = self.base / "bad.zip"
                 with zipfile.ZipFile(source, "w") as archive:
-                    archive.writestr(bad, b"")
+                    # ZipInfo otherwise normalizes backslashes on Windows.
+                    member = zipfile.ZipInfo()
+                    member.filename = bad
+                    archive.writestr(member, b"")
                 with self.assertRaisesRegex(ValueError, "unsafe Windows path"):
                     self.build("x64", {"sdk": {"entry": "installed",
                                                "inputs": [self.inputs(source, "installed", archive=True)]}})
@@ -513,7 +526,7 @@ class Physical(unittest.TestCase):
             self.assertEqual(argv, command)
             self.assertLess(seconds, 10)
             self.assertGreater(seconds, 0)
-            self.assertTrue(scratch.is_dir() and scratch.parent == work)
+            self.assertTrue(scratch.is_dir() and scratch.parent.samefile(work))
             observed.append(scratch)
             return 0, b"{}"
 

@@ -90,6 +90,7 @@ def main():
             app_flags.append("-DPLANB_DESKTOP_FETCH_DEPENDENCIES=ON")
         if os.name != "nt":
             root = models()
+            sdk_flags.append("-DPLANB_MMARCO_REFERENCE_CPU=ON")
             sdk_flags.extend([f"-DPLANB_LLM_E5_INT8_TEST_MODEL={root / 'e5-int8'}",
                               f"-DPLANB_LLM_MMARCO_TEST_MODEL={root / 'mmarco-int8'}", "-DFFSSW_ENABLE_REGEX=ON"])
             app_flags.extend([f"-DPLANB_CLI_PARITY_MODEL_DIR={root}",

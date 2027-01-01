@@ -48,7 +48,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ninja-build libssl-dev g++-14
           options=()
           if [[ "$FULL" == true ]]; then
-            sudo apt-get install -y --no-install-recommends libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libgl-dev
+            sudo apt-get install -y --no-install-recommends qemu-user libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libgl-dev
             options+=(--full)
           fi
           CC=gcc-14 CXX=g++-14 python3 -I ci/build.py --version "$VERSION" "${options[@]}"

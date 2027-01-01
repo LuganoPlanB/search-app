@@ -129,7 +129,7 @@ def unpack(source, destination):
     with zipfile.ZipFile(source) as archive:
         names = set()
         for info in archive.infolist():
-            path = local_name(info.filename.removesuffix("/"))
+            path = local_name(info.orig_filename.removesuffix("/"))
             identity = path.as_posix().casefold()
             mode = (info.external_attr >> 16) & 0xF000
             require(identity not in names and mode in (0, stat.S_IFDIR, stat.S_IFREG),

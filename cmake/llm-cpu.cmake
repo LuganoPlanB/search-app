@@ -180,7 +180,13 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND PLANB_LLM_MMARCO_TEST_MODEL)
     target_include_directories(planb_mmarco_tests PRIVATE src)
     target_include_directories(planb_mmarco_tests SYSTEM PRIVATE "${ort_root}/build/native/include" "${spm_source}/src")
     foreach(case IN ITEMS tokens compare validation benchmark)
-        add_test(NAME llm.mmarco-${case} COMMAND planb_mmarco_tests "${case}" "${ort_runtime}"
+        # Hosted CPUs select different INT8 kernels. Pin only the golden comparison.
+        set(mmarco_command planb_mmarco_tests)
+        if(PLANB_MMARCO_REFERENCE_CPU AND case STREQUAL "compare")
+            find_program(qemu_x64 qemu-x86_64 REQUIRED)
+            set(mmarco_command "${qemu_x64}" -cpu Nehalem-v1 "$<TARGET_FILE:planb_mmarco_tests>")
+        endif()
+        add_test(NAME llm.mmarco-${case} COMMAND ${mmarco_command} "${case}" "${ort_runtime}"
             "${PLANB_LLM_MMARCO_TEST_MODEL}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         set_tests_properties(llm.mmarco-${case} PROPERTIES TIMEOUT 120)
     endforeach()
