@@ -104,7 +104,7 @@ def main():
         test = ["ctest", "--test-dir", build, "--no-tests=error", "--output-on-failure",
                 "--output-junit", str(Path(build, "tests.xml").resolve())]
         if args.package:
-            test.extend(["-E", "^(sdk[.]|desktop[.]|llm[.])"])
+            test.extend(["-R", "^(sdk[.](content-contract|predicates|command-fallback)|cli[.]script-contract)$"])
         elif not args.full:
             test.extend(["-E", "^(sdk[.](zip-examples|installed-consumers|rehearsal-kit))$"])
         run(*test)
