@@ -6,10 +6,10 @@
 
 namespace planb::llm::detail {
 
-std::vector<int64_t> E5Tokenizer::encode(const planb_llm_text& text) const {
+std::vector<int64_t> E5Tokenizer::encode(const planb_llm_text& text, size_t max_tokens) const {
     std::string prefixed = text.role == PLANB_LLM_QUERY ? "query: " : "passage: ";
     prefixed.append(utf8_view({text.utf8, text.bytes}));
-    const auto pieces = tokenizer_.encode(prefixed, e5_max_tokens - 2);
+    const auto pieces = tokenizer_.encode(prefixed, max_tokens - 2);
     std::vector<int64_t> result;
     result.reserve(pieces.size() + 2);
     result.push_back(xlmr_bos);
@@ -18,14 +18,15 @@ std::vector<int64_t> E5Tokenizer::encode(const planb_llm_text& text) const {
     return result;
 }
 
-TokenBatch E5Tokenizer::batch(std::span<const planb_llm_text> texts, std::stop_token stop) const {
+TokenBatch E5Tokenizer::batch(std::span<const planb_llm_text> texts, std::stop_token stop,
+                             size_t max_tokens) const {
     std::vector<std::vector<int64_t>> encoded;
     encoded.reserve(texts.size());
     for (const auto& text : texts) {
         check_stop(stop);
-        encoded.push_back(encode(text));
+        encoded.push_back(encode(text, max_tokens));
     }
-    return pad_xlmr(encoded, true);
+    return pad_xlmr(encoded, true, max_tokens == e5_max_tokens ? 0 : max_tokens);
 }
 
 void pool_e5(const TokenBatch& batch, std::span<const float> hidden, std::span<float> output,

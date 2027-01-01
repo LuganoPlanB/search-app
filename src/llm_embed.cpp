@@ -4,6 +4,9 @@
 #ifdef PLANB_LLM_ONNX_CPU
 #include "e5.hpp"
 #include "ort_runtime_pin.hpp"
+#ifdef PLANB_LLM_OPENVINO
+#include "openvino_session.hpp"
+#endif
 #endif
 
 namespace {
@@ -15,10 +18,6 @@ constexpr char fp32_revision[] = "614241f622f53c4eeff9890bdc4f31cfecc418b3";
 constexpr char model_notice[] = "multilingual-e5-small by Liang Wang, Nan Yang, Xiaolong Huang, "
     "Linjun Yang, Rangan Majumder and Furu Wei. The upstream model card declares MIT: "
     "https://huggingface.co/intfloat/multilingual-e5-small. Technical report: arXiv:2402.05672.";
-
-bool valid_variant(planb_llm_embedding_variant variant) noexcept {
-    return variant == PLANB_LLM_E5_INT8 || variant == PLANB_LLM_E5_FP32;
-}
 
 } // namespace
 
@@ -37,6 +36,12 @@ const ModelManifest& embedding_manifest(planb_llm_embedding_variant variant) {
             {{"onnx/model.onnx", 470268510, fp32_hash}, detail::xlmr_model_file()}, model_notice};
         return manifest;
     }
+    case PLANB_LLM_E5_FP16: {
+        static const ModelManifest manifest{"Xenova/multilingual-e5-small", int8_revision,
+            {{"onnx/model_fp16.onnx", 235336732, "0e0fe349c99ea21c6f3aa273af21f7fb753c1e1174ef1647032029c2be3251c3"},
+             detail::xlmr_model_file()}, std::string(model_notice) + " ONNX FP16 conversion by Xenova."};
+        return manifest;
+    }
     }
     throw InferenceError(PLANB_LLM_INVALID_ARGUMENT);
 }
@@ -49,15 +54,32 @@ struct planb_llm_embedder {
                        const planb::llm::ResolvedModel& resolved, const planb_llm_session_options* options,
                        std::stop_token stop)
         : tokenizer(resolved.files[1], manifest.files[1], stop),
-          session(runtime, resolved.files[0], manifest.files[0], options, stop),
           revision(manifest.revision),
           signature("planb-e5:v1;weights=" + manifest.files[0].sha256 +
                     ";tokenizer=" + manifest.files[1].sha256 +
-                    ";spm=0.2.1;ort=" + planb::llm::detail::ort_runtime_version +
-                    ";preprocessing=e5-xlm-r-v1;output=f32[batch,384]") {}
+                    ";spm=0.2.1") {
+        using namespace planb::llm::detail;
+#ifdef PLANB_LLM_OPENVINO
+        if (direct_openvino(options)) {
+            openvino = std::make_unique<OpenVinoSession>(runtime, resolved.files[0], manifest.files[0],
+                                                        options->mode, true, stop);
+            signature += std::string(";openvino=") + openvino_version +
+                (options->mode == PLANB_LLM_OPENVINO_NPU ? ";device=NPU" : ";device=GPU") +
+                ";width=128;batch=1";
+        } else
+#endif
+        {
+            ort = std::make_unique<OrtCpuSession>(runtime, resolved.files[0], manifest.files[0], options, stop);
+            signature += std::string(";ort=") + ort_runtime_version;
+        }
+        signature += ";preprocessing=e5-xlm-r-v1;output=f32[batch,384]";
+    }
 
     planb::llm::detail::E5Tokenizer tokenizer;
-    planb::llm::detail::OrtCpuSession session;
+    std::unique_ptr<planb::llm::detail::OrtCpuSession> ort;
+#ifdef PLANB_LLM_OPENVINO
+    std::unique_ptr<planb::llm::detail::OpenVinoSession> openvino;
+#endif
     std::string revision;
     std::string signature;
 #endif
@@ -112,12 +134,20 @@ planb_llm_status planb_llm_embedder_open_with_options(planb_llm_embedding_varian
     if (!result)
         return PLANB_LLM_INVALID_ARGUMENT;
     *result = nullptr;
-    if (!valid_variant(variant) || !runtime_path || !*runtime_path || (model_directory && !*model_directory) ||
-        !planb::llm::detail::valid_session_options(options))
+    if (!planb::llm::detail::valid_session_options(options))
+        return PLANB_LLM_INVALID_ARGUMENT;
+    const bool direct = planb::llm::detail::direct_openvino(options);
+    if ((variant != PLANB_LLM_E5_INT8 && variant != PLANB_LLM_E5_FP32 && variant != PLANB_LLM_E5_FP16) ||
+        !runtime_path || !*runtime_path || (model_directory && !*model_directory) ||
+        (direct != (variant == PLANB_LLM_E5_FP16)) || (direct && !model_directory))
         return PLANB_LLM_INVALID_ARGUMENT;
     const auto stop = stop_token(cancel);
     if (stop.stop_requested())
         return PLANB_LLM_CANCELLED;
+#ifndef PLANB_LLM_OPENVINO
+    if (direct)
+        return PLANB_LLM_PROVIDER_UNAVAILABLE;
+#endif
 #ifdef PLANB_LLM_ONNX_CPU
     return inference_status([&] {
         using namespace planb::llm;
@@ -144,7 +174,14 @@ planb_llm_status planb_llm_embedder_info(const planb_llm_embedder* embedder, pla
     if (!embedder || !result)
         return PLANB_LLM_INVALID_ARGUMENT;
 #ifdef PLANB_LLM_ONNX_CPU
-    *result = {embedder->session.provider(), planb::llm::detail::ort_runtime_version, embedder->revision.c_str(),
+#ifdef PLANB_LLM_OPENVINO
+    if (embedder->openvino) {
+        *result = {embedder->openvino->provider(), planb::llm::detail::openvino_version, embedder->revision.c_str(),
+            embedder->signature.c_str(), planb::llm::detail::openvino_tokens, PLANB_LLM_EMBEDDING_DIMENSIONS};
+        return PLANB_LLM_OK;
+    }
+#endif
+    *result = {embedder->ort->provider(), planb::llm::detail::ort_runtime_version, embedder->revision.c_str(),
         embedder->signature.c_str(), planb::llm::detail::e5_max_tokens, PLANB_LLM_EMBEDDING_DIMENSIONS};
     return PLANB_LLM_OK;
 #else
@@ -156,7 +193,13 @@ planb_llm_status planb_llm_embedder_selection(const planb_llm_embedder* embedder
     if (!embedder || !result)
         return PLANB_LLM_INVALID_ARGUMENT;
 #ifdef PLANB_LLM_ONNX_CPU
-    *result = embedder->session.selection();
+#ifdef PLANB_LLM_OPENVINO
+    if (embedder->openvino) {
+        *result = embedder->openvino->selection();
+        return PLANB_LLM_OK;
+    }
+#endif
+    *result = embedder->ort->selection();
     return PLANB_LLM_OK;
 #else
     return PLANB_LLM_PROVIDER_UNAVAILABLE;
@@ -180,12 +223,24 @@ planb_llm_status planb_llm_embed(const planb_llm_embedder* embedder, const planb
         return PLANB_LLM_CANCELLED;
 #ifdef PLANB_LLM_ONNX_CPU
     return inference_status([&] {
-        auto tokens = embedder->tokenizer.batch(input, stop);
-        const auto prediction = embedder->session.run(tokens, "last_hidden_state", stop);
-        const std::array<int64_t, 3> shape{tokens.shape[0], tokens.shape[1], PLANB_LLM_EMBEDDING_DIMENSIONS};
-        const auto hidden = embedder->session.output(*prediction, shape);
         std::vector<float> vectors(count * PLANB_LLM_EMBEDDING_DIMENSIONS);
-        planb::llm::detail::pool_e5(tokens, hidden, vectors, stop);
+        using namespace planb::llm::detail;
+#ifdef PLANB_LLM_OPENVINO
+        if (embedder->openvino) {
+            for (size_t i = 0; i < count; ++i) {
+                const auto tokens = embedder->tokenizer.batch(input.subspan(i, 1), stop, openvino_tokens);
+                const auto hidden = embedder->openvino->run(tokens, 0, stop);
+                pool_e5(tokens, hidden, std::span(vectors).subspan(i * PLANB_LLM_EMBEDDING_DIMENSIONS,
+                                                                 PLANB_LLM_EMBEDDING_DIMENSIONS), stop);
+            }
+        } else
+#endif
+        {
+            auto tokens = embedder->tokenizer.batch(input, stop);
+            const auto prediction = embedder->ort->run(tokens, "last_hidden_state", stop);
+            const std::array<int64_t, 3> shape{tokens.shape[0], tokens.shape[1], PLANB_LLM_EMBEDDING_DIMENSIONS};
+            pool_e5(tokens, embedder->ort->output(*prediction, shape), vectors, stop);
+        }
         planb::llm::detail::check_stop(stop);
         std::ranges::copy(vectors, output);
     });

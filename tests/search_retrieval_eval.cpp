@@ -64,6 +64,16 @@ double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+int64_t measurement_ticks() {
+#ifdef _WIN32
+    LARGE_INTEGER tick{};
+    CHECK(QueryPerformanceCounter(&tick));
+    return tick.QuadPart;
+#else
+    return 0;
+#endif
+}
+
 uint64_t peak_bytes() {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS values{sizeof(values)};
@@ -75,6 +85,14 @@ uint64_t peak_bytes() {
     return static_cast<uint64_t>(values.ru_maxrss) * 1024;
 #endif
 }
+
+#ifdef _WIN32
+uint64_t peak_commit_bytes() {
+    PROCESS_MEMORY_COUNTERS values{sizeof(values)};
+    CHECK(GetProcessMemoryInfo(GetCurrentProcess(), &values, sizeof(values)));
+    return values.PeakPagefileUsage;
+}
+#endif
 
 struct Workspace {
     fs::path root;
@@ -455,12 +473,15 @@ void revoke_queued(planb_search_root *root, const planb_search_semantic *semanti
 #endif
 
 void evaluate(const char *runtime, const char *e5, const char *mmarco, const fs::path &fixtures,
-    const std::string &version, const fs::path &bundle) {
+    const std::string &version, const fs::path &bundle, planb_llm_mode mode) {
+    const auto setup = Clock::now();
     const Workspace workspace;
-    const bool installed = version.starts_with("installed-");
+    const bool journey = version.starts_with("journey-");
+    const bool sustained = version == "journey-sustain-v3";
+    const bool installed = version.starts_with("installed-") || journey;
     const bool joint = version.starts_with("joint-");
     const bool release_only = version.starts_with("release");
-    const auto corpus_version = release_only ? "v2" : installed ? version.substr(10) :
+    const auto corpus_version = sustained ? "v3" : release_only ? "v2" : journey ? version.substr(8) : installed ? version.substr(10) :
         joint ? version.substr(6) : version;
     auto records = documents(fixtures, workspace.root / "docs", corpus_version);
     const auto queries = judgments(fixtures, corpus_version);
@@ -504,7 +525,10 @@ void evaluate(const char *runtime, const char *e5, const char *mmarco, const fs:
         const auto &prefix = *static_cast<const std::string *>(context);
         return int(std::string_view(source->path.data, source->path.bytes).starts_with(prefix));
     };
-    const planb_search_semantic_model model{sizeof(model), PLANB_LLM_E5_INT8, runtime, e5};
+    const bool experimental = mode != PLANB_LLM_CPU;
+    const planb_llm_session_options session{sizeof(session), mode, nullptr, 0, 0};
+    const planb_search_semantic_model model{sizeof(model), experimental ? PLANB_LLM_E5_FP16 : PLANB_LLM_E5_INT8,
+        runtime, e5, &session};
     const planb_search_semantic_options options{sizeof(options), 0, private_path.c_str(), 1024 * 1024,
         permit, &allowed_root, &model};
     planb_search_semantic *raw_index = nullptr;
@@ -518,7 +542,7 @@ void evaluate(const char *runtime, const char *e5, const char *mmarco, const fs:
     CHECK(refresh.documents == records.size());
 
     planb_llm_reranker *raw_reranker = nullptr;
-    CHECK(planb_llm_reranker_open(runtime, mmarco, nullptr, &raw_reranker) == PLANB_LLM_OK);
+    CHECK(planb_llm_reranker_open_with_options(runtime, mmarco, &session, nullptr, &raw_reranker) == PLANB_LLM_OK);
     const Owned<planb_llm_reranker, planb_llm_reranker_destroy> reranker(raw_reranker, planb_llm_reranker_destroy);
     if (release_only) {
         for (const auto &query : queries) {
@@ -548,6 +572,58 @@ void evaluate(const char *runtime, const char *e5, const char *mmarco, const fs:
                 index.get(), reranker.get(), nullptr, view(query.text)};
             return progressive(root.get(), content.get(), query, &request, {}, false, true);
         };
+        if (sustained) {
+            std::cout << "setup_ms=" << elapsed(setup) << '\n';
+            const auto checked_query = [&](const Query &query) {
+                const auto joined = run_joint(query);
+                CHECK(!joined.order.empty() && joined.health.rerank_health.state == PLANB_SEARCH_HYBRID_COMPLETE);
+                CHECK(joined.health.rerank_health.candidates > 0 && !joined.observed_first.contains(adversarial));
+                CHECK(query.id != "exact-file" || (joined.order.front() == query.text && joined.exact >= 0));
+                return joined;
+            };
+            const auto first = checked_query(queries.front());
+            for (size_t warmup = 0; warmup < 5; ++warmup)
+                static_cast<void>(checked_query(queries[warmup % queries.size()]));
+            const auto measured = Clock::now();
+            const auto tick_start = measurement_ticks();
+            double first_half_ms = 0;
+            size_t first_half_count = 0;
+            size_t count = 0;
+            do {
+                const auto &query = queries[count % queries.size()];
+                try {
+                    scored.add(query, checked_query(query));
+                } catch (...) {
+                    std::cerr << "Sustained query " << count + 1 << " " << query.id << " failed\n";
+                    throw;
+                }
+                ++count;
+                const auto wall = elapsed(measured);
+                if (wall < 60000) {
+                    first_half_count = count;
+                    first_half_ms = wall;
+                }
+                std::cout << "sample " << count << ' ' << query.id << ' ' << scored.stable.back() << '\n';
+            } while (count < queries.size() || elapsed(measured) < 120000);
+            const auto tick_end = measurement_ticks();
+            const auto duration = elapsed(measured);
+            planb_llm_selection embed{}, rank{};
+            check(planb_search_semantic_selection(index.get(), &embed));
+            CHECK(planb_llm_reranker_selection(reranker.get(), &rank) == PLANB_LLM_OK);
+            const auto device = mode == PLANB_LLM_OPENVINO_NPU ? PLANB_LLM_DEVICE_NPU :
+                mode == PLANB_LLM_OPENVINO_GPU ? PLANB_LLM_DEVICE_GPU : PLANB_LLM_DEVICE_CPU;
+            CHECK(embed.device == device && rank.device == device && embed.run_succeeded && rank.run_succeeded);
+            scored.print("installed-joint-sustained");
+            std::cout << "queries=" << count << " first_stable_ms=" << first.stable << " measured_ms=" << duration
+                      << " measured_qpc_start=" << tick_start << " measured_qpc_end=" << tick_end
+                      << " first_half_count=" << first_half_count << " first_half_ms=" << first_half_ms
+                      << " confirmed_session_device=" << device << " peak_working_set_bytes=" << peak_bytes();
+#ifdef _WIN32
+            std::cout << " peak_commit_bytes=" << peak_commit_bytes();
+#endif
+            std::cout << '\n';
+            return;
+        }
         static_cast<void>(run_joint(warm));
         for (const auto &query : queries) {
             names.add(query, ffssw(root.get(), query));
@@ -558,6 +634,9 @@ void evaluate(const char *runtime, const char *e5, const char *mmarco, const fs:
             CHECK(!joined.order.empty() && !joined.observed_first.contains(adversarial));
             if (query.id == "exact-file")
                 CHECK(joined.order.front() == query.text && joined.exact >= 0);
+            if (journey)
+                std::cout << "case " << query.id << " first=" << joined.order.front()
+                          << " stable_ms=" << joined.stable << '\n';
             scored.add(query, joined);
         }
         const auto exact = std::ranges::find(queries, "exact-file", &Query::id);
@@ -571,11 +650,22 @@ void evaluate(const char *runtime, const char *e5, const char *mmarco, const fs:
         lex.print(content ? "installed-lexical-recoll" : "installed-lexical-portable-fixture");
         scored.print(content ? "installed-joint" : "installed-joint-without-recoll");
         std::cout << "profile_bytes=" << refresh.active_bytes << " peak_process_bytes=" << peak_bytes() << '\n';
+        if (journey) {
+            planb_llm_selection embed{}, rank{};
+            check(planb_search_semantic_selection(index.get(), &embed));
+            CHECK(planb_llm_reranker_selection(reranker.get(), &rank) == PLANB_LLM_OK);
+            const auto device = mode == PLANB_LLM_OPENVINO_NPU ? PLANB_LLM_DEVICE_NPU :
+                mode == PLANB_LLM_OPENVINO_GPU ? PLANB_LLM_DEVICE_GPU : PLANB_LLM_DEVICE_CPU;
+            CHECK(embed.device == device && rank.device == device && embed.run_succeeded && rank.run_succeeded);
+            std::cout << "confirmed_session_device=" << device << " queries=" << queries.size() << '\n';
+        }
         const auto n = static_cast<double>(queries.size());
         CHECK(scored.recall / n >= 0.80 && (scored.recall - lex.recall) / n >= 0.15);
         CHECK(scored.ndcg / n >= 0.55 && scored.ndcg > lex.ndcg);
         CHECK(Metrics::p95(scored.first) <= 1500 && Metrics::p95(scored.pages) <= 1500 &&
             Metrics::p95(scored.stable) <= 2500 && Metrics::p95(scored.exact) <= Metrics::p95(names.exact) + 20);
+        if (journey)
+            return;
         const auto baseline = progressive(root.get(), content.get(), *exact, nullptr);
         const planb_search_hybrid_ai_options missing{sizeof(missing), PLANB_SEARCH_HYBRID_JOINT_PAIRS,
             index.get(), nullptr, nullptr, view(exact->text)};
@@ -807,11 +897,20 @@ void evaluate(const char *runtime, const char *e5, const char *mmarco, const fs:
 
 int main(int argc, char **argv) {
     try {
-        CHECK(argc == 6 || argc == 7);
+        CHECK(argc == 6 || argc == 7 || argc == 8);
         const std::string version = argv[5];
+        const bool journey = version == "journey-v2" || version == "journey-v3" || version == "journey-sustain-v3";
         CHECK(version == "v1" || version == "v2" || version == "release" || version == "release-unqualified" ||
-            version == "joint-v2" || version == "joint-v3" || version == "installed-v2" || version == "installed-v3");
-        evaluate(argv[1], argv[2], argv[3], argv[4], version, argc == 7 ? fs::path(argv[6]) : fs::path{});
+            version == "joint-v2" || version == "joint-v3" || version == "installed-v2" || version == "installed-v3" || journey);
+        CHECK(journey == (argc == 8));
+        planb_llm_mode mode = PLANB_LLM_CPU;
+        if (journey) {
+            const std::string_view target = argv[7];
+            CHECK(target == "cpu" || target == "openvino-npu" || target == "openvino-gpu");
+            if (target != "cpu")
+                mode = target == "openvino-npu" ? PLANB_LLM_OPENVINO_NPU : PLANB_LLM_OPENVINO_GPU;
+        }
+        evaluate(argv[1], argv[2], argv[3], argv[4], version, argc >= 7 ? fs::path(argv[6]) : fs::path{}, mode);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

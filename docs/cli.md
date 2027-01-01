@@ -68,6 +68,8 @@ Otherwise the SDK checks its verified registry and local Hub cache.
 |---|---|---|
 | Embedding | `--embedding e5-int8` | `e5-int8/` |
 | Reranking | `--reranker mmarco-int8` | `mmarco-int8/` |
+| Experimental embedding | `--embedding e5-fp16` | `e5-fp16/` |
+| Experimental reranking | `--reranker mmarco-float` | `mmarco-float/` |
 | Interpretation | `--query-model botpsy` | `botpsy.gguf` |
 | Speech | `--speech-model whisper-turbo` or `whisper-tiny` | `whisper-turbo.bin` or `whisper-tiny.bin` |
 
@@ -91,18 +93,32 @@ the last semantic generation. Access checks suppress stale semantic hits.
 
 Use the same profile, runtime and model directory with
 `search --embedding auto --reranker auto` for joint search. The SDK ranks
-and merges its filename, Recoll and joint candidates. The installed semantic
-SDK opens E5 indexing and retrieval on CPU. The standalone E5 diagnostic
-and joint mMARCO reranker support `--device cpu` or `--device onnx` and up
-to eight `--ep PATH BYTES SHA256` options from trusted local ONNX provider
-manifests. The SDK tries compatible NPU before GPU. The response records the
-selected device, placement, fallback reason and successful-run state.
+and merges its filename, Recoll and joint candidates. CPU Auto uses E5 INT8
+and mMARCO INT8. `--device cpu`, `--device auto` and the existing
+`--device onnx` all use those CPU sessions for these model choices.
+
+Experimental profiles on Windows x64 require an SDK built with the
+[direct OpenVINO option](cpu-inference.md), an explicit `--model-dir`, and
+either `--device openvino-npu` or `--device openvino-gpu`. Supply
+`--openvino-runtime PATH` pointing to the pinned `openvino_c.dll`.
+Select each experimental model explicitly. For example, index with
+`--embedding e5-fp16 --device openvino-npu`, then search the same profile
+with those options plus `--reranker mmarco-float`. The E5 FP16 NPU and GPU
+generations occupy independent stores. Mixing an experimental choice with
+an Auto feature uses that Auto feature's CPU ONNX runtime. Experimental
+requests fail explicitly if the selected session cannot open. Results report
+the selected model and device and whether inference succeeded.
+
 `devices` alone loads no model. Add `--embedding auto` or
 `--reranker auto` with `--onnx-runtime PATH` to inspect model sessions.
 For isolated qualification use `--device npu` or `--device gpu` and the
-pinned `--ep` library. The diagnostic modes skip `.AUTO` variants and fail
-when the explicit device cannot admit the model. In `search` this forces
-the reranker only. Its semantic embedding lane remains CPU.
+pinned `--ep PATH BYTES SHA256` library in `devices`. These legacy ONNX
+Runtime provider probes report only session admission. Use `devices`
+with the explicit experimental model and OpenVINO device to inspect the
+direct runtime, model signature and fixed width. Full operator placement
+remains unverified by these session reports.
+In `capabilities`, `onnx_preference` describes the legacy probe order
+and `auto_device` describes the application default.
 
 `interpret --date YYYY-MM-DD [--locale en-US] [--timezone UTC] QUERY`
 returns a read-only proposal and predicate preview. Set `--query-model auto`

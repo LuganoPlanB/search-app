@@ -100,14 +100,20 @@ void rows(planb_search_hybrid_query* query, bool use_content, bool use_ai) {
             check(item.status);
         if (item.type == PLANB_SEARCH_HYBRID_FINAL) {
             if (item.filename_health.state != PLANB_SEARCH_HYBRID_COMPLETE ||
-                (use_content && item.content_health.state != PLANB_SEARCH_HYBRID_COMPLETE))
+                item.filename_health.status.code != PLANB_SEARCH_OK ||
+                (use_content && (item.content_health.state != PLANB_SEARCH_HYBRID_COMPLETE ||
+                                 item.content_health.status.code != PLANB_SEARCH_OK)))
                 throw std::runtime_error("SDK reference finished with incomplete deterministic coverage");
             if (use_ai) {
                 planb_search_hybrid_ai_event_info ai{};
                 ai.size = sizeof(ai);
                 check(planb_search_hybrid_event_get_ai(event.get(), &ai));
-                if (ai.semantic_health.state != PLANB_SEARCH_HYBRID_COMPLETE ||
+                const bool bounded = ai.semantic_health.state == PLANB_SEARCH_HYBRID_LIMITED &&
+                                     ai.semantic_health.candidates == PLANB_SEARCH_HYBRID_JOINT_PAIRS;
+                if ((ai.semantic_health.state != PLANB_SEARCH_HYBRID_COMPLETE && !bounded) ||
+                    ai.semantic_health.status.code != PLANB_SEARCH_OK ||
                     ai.rerank_health.state != PLANB_SEARCH_HYBRID_COMPLETE ||
+                    ai.rerank_health.status.code != PLANB_SEARCH_OK ||
                     !ai.rerank_health.candidates)
                     throw std::runtime_error("SDK reference did not execute joint scoring");
             }
@@ -162,18 +168,29 @@ void read(std::vector<fs::path>& args) {
     Owner<planb_search_semantic, planb_search_semantic_release> semantic(nullptr, planb_search_semantic_release);
     Owner<planb_llm_reranker, planb_llm_reranker_destroy> reranker(nullptr, planb_llm_reranker_destroy);
     if (joint) {
+        planb_llm_mode mode = PLANB_LLM_CPU;
+        if (args.size() == 10) {
+            if (args[9] != "openvino-npu" && args[9] != "openvino-gpu")
+                throw std::runtime_error("Invalid explicit SDK comparison device");
+            mode = args[9] == "openvino-npu" ? PLANB_LLM_OPENVINO_NPU : PLANB_LLM_OPENVINO_GPU;
+        }
+        const bool experimental = mode != PLANB_LLM_CPU;
+        const planb_llm_session_options session{sizeof(session), mode, nullptr, 0, 0};
         const auto runtime = bytes(args[7].u8string());
-        const auto embedding = bytes((args[8] / "e5-int8").u8string());
-        const auto ranking = bytes((args[8] / "mmarco-int8").u8string());
-        const auto store = bytes((args[2] / "semantic").u8string());
-        const planb_search_semantic_model model{sizeof(model), PLANB_LLM_E5_INT8, runtime.c_str(), embedding.c_str()};
+        const auto embedding = bytes((args[8] / (experimental ? "e5-fp16" : "e5-int8")).u8string());
+        const auto ranking = bytes((args[8] / (experimental ? "mmarco-float" : "mmarco-int8")).u8string());
+        const auto* store_name = mode == PLANB_LLM_OPENVINO_NPU ? "semantic-e5-fp16-128-npu" :
+            mode == PLANB_LLM_OPENVINO_GPU ? "semantic-e5-fp16-128-gpu" : "semantic";
+        const auto store = bytes((args[2] / store_name).u8string());
+        const planb_search_semantic_model model{sizeof(model), experimental ? PLANB_LLM_E5_FP16 : PLANB_LLM_E5_INT8,
+            runtime.c_str(), embedding.c_str(), &session};
         const planb_search_semantic_options options{sizeof(options), 0, store.c_str(), 512 * 1024 * 1024,
             fixture_access, &watched, &model};
         planb_search_semantic* index = nullptr;
         check(planb_search_semantic_open(&options, nullptr, &index));
         semantic.reset(index);
         planb_llm_reranker* rank = nullptr;
-        check(planb_llm_reranker_open(runtime.c_str(), ranking.c_str(), nullptr, &rank));
+        check(planb_llm_reranker_open_with_options(runtime.c_str(), ranking.c_str(), &session, nullptr, &rank));
         reranker.reset(rank);
     }
 
@@ -231,7 +248,7 @@ int main(int argc, char** argv) {
 #endif
     try {
         std::vector<fs::path> args(argv + 1, argv + argc);
-        if (args.size() == 9 && args.front() == "search")
+        if ((args.size() == 9 || args.size() == 10) && args.front() == "search")
             read(args);
         else if (args.size() == 4 && args.front() == "sync")
             sync(args);

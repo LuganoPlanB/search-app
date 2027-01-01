@@ -225,9 +225,13 @@ void load(const fs::path &path, uint64_t quota, Generation &state) {
     Reader input(path, state.bytes);
     if (input.bytes(format.size()) != format)
         fail(PLANB_SEARCH_IO_ERROR);
-    state.compatible = input.field(max_field) == state.signature;
-    if (!state.compatible)
+    const auto stored = input.field(max_field);
+    state.compatible = stored == state.signature;
+    if (!state.compatible) {
+        if (state.variant == PLANB_LLM_E5_FP16 || stored.find(";openvino=") != std::string::npos)
+            fail(PLANB_SEARCH_UNSUPPORTED, PLANB_SEARCH_SEMANTIC_REBUILD_REQUIRED);
         return;
+    }
     const auto count = input.integer();
     if (count > max_documents || count > input.remaining() / 16)
         fail(PLANB_SEARCH_IO_ERROR);
@@ -292,12 +296,22 @@ void save(const fs::path &path, const Generation &state, const planb_llm_cancel 
 std::shared_ptr<Generation> make_generation(const planb_search_semantic_model *model,
     const planb_llm_cancel *cancel) {
     planb_search_semantic_model in{};
-    if (!content::read_options(model, in))
+    constexpr auto legacy_size = offsetof(planb_search_semantic_model, session);
+    if (!model || model->size < legacy_size)
+        fail(PLANB_SEARCH_INVALID_ARGUMENT);
+    std::memcpy(&in, model, model->size >= sizeof(in) ? sizeof(in) : legacy_size);
+    if (in.session && in.session->size < sizeof(planb_llm_session_options))
+        fail(PLANB_SEARCH_INVALID_ARGUMENT);
+    const auto mode = in.session ? in.session->mode : PLANB_LLM_CPU;
+    const bool direct = mode == PLANB_LLM_OPENVINO_NPU || mode == PLANB_LLM_OPENVINO_GPU;
+    // The existing INT8 and FP32 signatures identify CPU vectors.
+    if (in.variant == PLANB_LLM_E5_FP16 ? !direct : mode != PLANB_LLM_CPU)
         fail(PLANB_SEARCH_INVALID_ARGUMENT);
     auto generation = std::make_shared<Generation>();
     generation->variant = in.variant;
     planb_llm_embedder *raw = nullptr;
-    check_llm(planb_llm_embedder_open(in.variant, in.runtime_path, in.model_directory, cancel, &raw));
+    check_llm(planb_llm_embedder_open_with_options(in.variant, in.runtime_path, in.model_directory,
+                                                 in.session, cancel, &raw));
     generation->model = Embedder(raw, planb_llm_embedder_destroy);
     planb_llm_provider_info info{};
     check_llm(planb_llm_embedder_info(generation->model.get(), &info));
@@ -404,6 +418,15 @@ planb_search_status planb_search_semantic_open(const planb_search_semantic_optio
 
 void planb_search_semantic_release(planb_search_semantic *index) { delete index; }
 
+planb_search_status planb_search_semantic_selection(const planb_search_semantic *index, planb_llm_selection *out) {
+    if (!index || !out)
+        return status(PLANB_SEARCH_INVALID_ARGUMENT);
+    return boundary([&] {
+        const auto generation = index->profile->current.load();
+        check_llm(planb_llm_embedder_selection(generation->model.get(), out));
+    });
+}
+
 planb_search_status planb_search_semantic_purge_directory(const char *directory) {
     return boundary([&] {
         auto path = profile_path(directory);
@@ -451,6 +474,9 @@ planb_search_status planb_search_semantic_refresh(planb_search_semantic *index,
         check_cancel(cancel);
         const auto previous = index->profile->current.load();
         auto next = model ? make_generation(model, cancel) : std::make_shared<Generation>();
+        if (model && previous->signature != next->signature &&
+            (previous->variant == PLANB_LLM_E5_FP16 || next->variant == PLANB_LLM_E5_FP16))
+            fail(PLANB_SEARCH_UNSUPPORTED, PLANB_SEARCH_SEMANTIC_REBUILD_REQUIRED);
         if (!model) {
             next->model = previous->model;
             next->signature = previous->signature;
@@ -564,7 +590,7 @@ planb_search_status query_generation(const planb_search_semantic *index,
         results->generation = generation;
         if (!generation->compatible)
             fail(PLANB_SEARCH_UNSUPPORTED, PLANB_SEARCH_SEMANTIC_REBUILD_REQUIRED);
-        if (int8_only && generation->variant != PLANB_LLM_E5_INT8)
+        if (int8_only && generation->variant != PLANB_LLM_E5_INT8 && generation->variant != PLANB_LLM_E5_FP16)
             fail(PLANB_SEARCH_UNSUPPORTED, PLANB_SEARCH_SEMANTIC_UNQUALIFIED_MODEL);
         Vector vector{};
         const planb_llm_text input{text.data(), text.size(), PLANB_LLM_QUERY};

@@ -63,6 +63,47 @@ INT8 ONNX conversion is from Xenova. Both variants use the exact same
 the SDK. ONNX Runtime is MIT, and SentencePiece is Apache-2.0 with bundled
 third-party components covered by the installed license notices.
 
+## Experimental direct OpenVINO
+
+For Windows x64, set `PLANB_LLM_OPENVINO_HEADERS` to the local C include
+directory from OpenVINO 2026.5.1 alongside the required ONNX Runtime and
+SentencePiece archives. The SDK builds without an OpenVINO import library.
+Supply the trusted local `openvino_c.dll` and companion DLLs from the
+verified Local AI Transcribe 3.7.2 x64 release. The SDK checks the exact
+runtime, ONNX frontend, selected device plug-in and pinned companions
+before opening the session. Model weights and the OpenVINO runtime are
+separately supplied.
+
+Select `PLANB_LLM_OPENVINO_NPU` or `PLANB_LLM_OPENVINO_GPU` in
+`planb_llm_session_options`, with the provider list and ORT setup timeout
+empty. Use `PLANB_LLM_E5_FP16` for embedding. The reranker uses the pinned
+floating-point graph with either direct OpenVINO mode. Both require
+explicit publisher snapshot directories with the pinned SentencePiece model.
+
+| Model | Publisher revision | File relative to the supplied directory |
+|---|---|---|
+| E5 FP16 | [Xenova multilingual E5 small at 761b726](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78) | `onnx/model_fp16.onnx` |
+| mMARCO float | [Sentence Transformers mMARCO at 1427fd6](https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1/tree/1427fd652930e4ba29e8149678df786c240d8825) | `onnx/model.onnx` |
+
+The loader reshapes the in-memory graph to batch one and 128 tokens.
+Calls with multiple items run one request per item. E5 preserves the query
+and passage prefixes and returns normalized vectors. Floating-point mMARCO
+reserves at most 64 tokens for the query so paired passages retain context.
+The specified device must match the compiled model's execution-device
+property. Operator placement stays unknown in the SDK report. The API checks
+cancellation before and after synchronous setup and between device requests.
+
+With the semantic SDK, pass the options through
+`planb_search_semantic_model.session` and give each device a dedicated
+profile directory. Persistent INT8 and FP32 profiles use CPU options or the
+CPU default. The legacy ORT provider trials open through the stand-alone
+inference API. The persisted signature includes the graph, tokenizer,
+runtime, device, width and preprocessing. Opening a mismatched experimental
+store returns a rebuild-required status and preserves the existing index.
+The application keeps CPU Auto on the qualified INT8 profiles. These
+explicit profiles remain experimental under the numerical and placement
+gates. [Online measurements](../tools/rehearsal/online/README.md)
+
 ## Installed hardware providers
 
 The existing open functions select CPU. To opt in to Hardware accelerated

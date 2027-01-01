@@ -35,6 +35,10 @@ typedef struct planb_search_semantic_model {
     planb_llm_embedding_variant variant;
     const char *runtime_path;
     const char *model_directory;
+    /* INT8 and FP32 require NULL or CPU options. FP16 requires explicit
+     * OpenVINO NPU or GPU options and a dedicated directory for that device.
+     * Older callers default to CPU. */
+    const planb_llm_session_options *session;
 } planb_search_semantic_model;
 
 typedef struct planb_search_semantic_options {
@@ -77,13 +81,15 @@ typedef struct planb_search_semantic_hit {
     planb_search_utf8_view passage;
 } planb_search_semantic_hit;
 
-/* Opening this separate handle opts in to offline CPU AI. Wait for in-flight
+/* Opening this separate handle opts in to offline AI. Wait for in-flight
  * calls before release. Purge removes this handle's snapshot without touching
  * filenames, Recoll files or model files. */
 PLANB_SEARCH_API planb_search_status planb_search_semantic_open(
     const planb_search_semantic_options *options, const planb_llm_cancel *cancel,
     planb_search_semantic **out);
 PLANB_SEARCH_API void planb_search_semantic_release(planb_search_semantic *index);
+PLANB_SEARCH_API planb_search_status planb_search_semantic_selection(
+    const planb_search_semantic *index, planb_llm_selection *out);
 PLANB_SEARCH_API planb_search_status planb_search_semantic_purge(planb_search_semantic *index);
 /* Remove the on-disk snapshot and staging file from a closed private profile.
  * The existing profile lock marker is required. No model or runtime is opened.
@@ -137,9 +143,10 @@ typedef struct planb_search_hybrid_ai_event_info {
 PLANB_SEARCH_API planb_search_status planb_search_hybrid_open_ai(const planb_search_hybrid_options *options,
     const planb_search_hybrid_ai_options *ai, planb_search_hybrid_query **out);
 /* Opt in to a joint configuration. Semantic passages are scored privately
- * before admission, and only the qualified configuration is enabled.
+ * before admission under the configuration rules below.
  * The per-source limit must be 24, rerank_limit must be 12, and the active
- * semantic generation must use the pinned E5 INT8 model. Missing models,
+ * semantic generation must use the pinned E5 INT8 or explicitly opened
+ * experimental E5 FP16 profile. Missing models,
  * different valid limits, failed scoring and AI-only cancellation preserve
  * deterministic filename and Recoll providers. Keep passed handles alive
  * until query release. */

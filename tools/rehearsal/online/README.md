@@ -274,3 +274,32 @@ API sources
 - [Windows processor clock snapshot fields](https://learn.microsoft.com/en-us/windows/win32/power/processor-power-information-str)
 - [DXCore hardware-type attributes](https://learn.microsoft.com/en-us/windows/win32/dxcore/dxcore-adapter-attribute-guids)
 - [DXCore adapter states](https://learn.microsoft.com/en-us/windows/win32/api/dxcore_interface/ne-dxcore_interface-dxcoreadapterstate)
+
+## Integrated Windows x64 device journey
+
+The integrated run exercised the installed Search SDK, CLI and application
+with native Recoll. CPU Auto used the pinned ONNX Runtime 1.32.0 INT8
+models. Explicit NPU and GPU used OpenVINO 2026.5.1 with the publisher
+E5 FP16 and floating-point mMARCO graphs at sequence width 128.
+
+The nine sustained processes completed 13,450 joint queries. CPU Auto,
+NPU and GPU delivered median rates of 10.206, 13.998 and 13.134 queries/s.
+Median stable p95 was 151.757, 162.784 and 166.984 ms. Median peak
+process commit was 553.3, 2,106.4 and 2,526.0 MiB. DXCore recorded
+retained positive in-window activity in all six accelerator runs.
+Per-operator attribution, device memory and energy remain unverified.
+The added cold setup and process-memory costs keep both accelerators
+in the explicit experimental mode. CPU Auto remains the default.
+
+The corrected candidate repeated installed CLI and independent SDK
+parity on all three routes. Each matched 12 ordered rows with complete
+filename and content lanes, a bounded semantic lane and complete
+reranking. All eight native application captures passed review. The
+sustained measurement and corrected retest have separate source and
+binary identities. Native ARM64 remains unverified.
+
+The workspace archive at `.gestalt/evidence/planb-search/L17` contains
+the redacted traces, candidate hashes, coverage and reproduction
+scripts. Open `reproduction/README.md` there for offline verification
+and native restaging. The private archive retains the exact installed
+x64 app tree, SDK ZIP and independent clients for delivery qualification.

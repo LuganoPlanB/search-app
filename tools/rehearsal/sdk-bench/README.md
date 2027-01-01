@@ -14,13 +14,20 @@ cmake --build $BenchBuild
 ```
 
 ```text
-planb_sdk_bench <cpu|npu|gpu> <e5|mmarco> <absolute-runtime> <absolute-model-dir> <warmup> <samples> <seconds> [absolute-EP bytes sha256]
+planb_sdk_bench <cpu|npu|gpu|openvino-npu|openvino-gpu> <e5|mmarco> <absolute-runtime> <absolute-model-dir> <warmup> <samples> <seconds> [absolute-EP bytes sha256]
 ```
 
 Use the combined SDK's runtime under `payload/sdk/installed/bin` on
 Windows. Keep its matching provider support DLL beside it and the matching
 Intel dependencies beside the provider. The model directory is the specific
 `e5-int8` or `mmarco-int8` directory under `payload/models/models`.
+For a direct OpenVINO trial use `openvino-npu` or `openvino-gpu`, the pinned
+`openvino_c.dll`, and the corresponding `e5-fp16` or `mmarco-float` publisher
+directory. These trials take no EP arguments and report unknown operator
+placement. A positive duration cycles through 2,400 numbered variations
+of the three passages, then repeats the original inputs outside the measured
+window. On Windows the result includes QPC window bounds and peak process
+commit for trace correlation.
 For each command the client creates one session and measures the first
 inference separately. It then runs the requested additional warmups and
 measures at least the requested sample count and duration. Use

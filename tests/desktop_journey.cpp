@@ -255,11 +255,19 @@ void keyboard_journey(const fs::path& output, WindowOptions window) {
 void local_contract(const fs::path& folder, const fs::path& private_base) {
     LocalSettings stored;
     stored.hardware = true;
+    stored.experimental_gpu = true;
+    stored.openvino_runtime = utf8(private_base / "openvino_c.dll");
+    stored.experimental_embedding_directory = utf8(private_base / "embedding-fp16");
+    stored.experimental_reranker_directory = utf8(private_base / "ranking-float");
     stored.filters = ModelChoice::pinned;
     stored.reranking = ModelChoice::automatic;
     stored.filter_model = utf8(private_base / "missing-botpsy.gguf");
     write_settings(private_base, stored);
     const auto loaded = read_settings(private_base);
+    require(loaded.experimental_gpu && loaded.openvino_runtime == stored.openvino_runtime &&
+        loaded.experimental_embedding_directory == stored.experimental_embedding_directory &&
+        loaded.experimental_reranker_directory == stored.experimental_reranker_directory,
+        "Experimental device and independent paths did not persist");
     require(loaded.hardware && loaded.filters == ModelChoice::pinned && loaded.reranking == ModelChoice::automatic &&
         loaded.filter_model == stored.filter_model && loaded.speech == ModelChoice::off,
         "Offline settings did not round trip with transcription off by default");
@@ -298,6 +306,10 @@ void local_contract(const fs::path& folder, const fs::path& private_base) {
     auto successful = fallback;
     successful.run_succeeded = 1;
     require(onnx_status(successful).device == "CPU fallback", "Confirmed CPU fallback was hidden");
+    const planb_llm_selection direct{PLANB_LLM_OPENVINO_NPU, PLANB_LLM_DEVICE_NPU, 0, 0,
+        PLANB_LLM_PLACEMENT_UNKNOWN, PLANB_LLM_PLACEMENT_UNKNOWN, PLANB_LLM_SELECTED, PLANB_LLM_PHASE_READY, 0};
+    require(onnx_status(direct).device == "NPU" && onnx_status(direct).availability == "Experimental · ready",
+        "A compiled experimental session was labeled as a completed run");
     require(safe_text("<span>plain</span>\t\u202e") == "<span>plain</span> �",
         "Excerpt controls were not escaped while preserving literal text");
 
@@ -497,15 +509,89 @@ void details_journey(const fs::path& output, WindowOptions window) {
     }, "The editable filter preview did not apply the changed extension");
 }
 
+void device_journey(const fs::path& output, WindowOptions window, const fs::path& folder,
+                    std::string_view expected_device, const char* query) {
+    Application app(window, std::make_unique<FixturePicker>(folder));
+    app.frame();
+    tap(app, SDLK_O, SDL_KMOD_CTRL);
+    const auto started = std::chrono::steady_clock::now();
+    const auto wait_for = [&](const auto& ready, const char* failure) {
+        while (std::chrono::steady_clock::now() - started < 120s) {
+            require(app.frame(), "Workspace closed during the device journey");
+            if (ready(app.search_view()))
+                return;
+            SDL_Delay(5);
+        }
+        std::cerr << "Embedding: " << app.search_view().local.embedding.availability
+                  << ". Ranking: " << app.search_view().local.reranking.availability
+                  << ". Content: " << app.search_view().local.content.availability << '\n';
+        throw std::runtime_error(failure);
+    };
+    wait_for([](const SearchView& view) { return view.has_snapshot; }, "Filename snapshot unavailable");
+    const auto feedback = std::chrono::steady_clock::now();
+    tap(app, SDLK_F, SDL_KMOD_CTRL);
+    type(app, "QJ-706");
+    wait_for([](const SearchView& view) {
+        return std::ranges::any_of(*view.matches, [](const Match& row) { return row.name == "QJ-706-manual.txt"; });
+    }, "Filename search did not return the control document");
+    const auto feedback_ready = std::chrono::steady_clock::now();
+    const bool indexing_during_filename_search = app.search_view().local.busy;
+    replace(app, query);
+    const auto typed = std::chrono::steady_clock::now();
+    wait_for([&](const SearchView& view) {
+        return !view.local.busy && !view.searching && !view.matches->empty() &&
+            view.local.embedding.device == expected_device && view.local.reranking.device == expected_device &&
+            view.local.embedding.availability.ends_with("ran") && view.local.reranking.availability.ends_with("ran");
+    }, "The query did not execute on both selected model sessions");
+    const auto stable = std::chrono::steady_clock::now();
+    const auto observed = app.search_view();
+    require(app.frame(output / "search.bmp"), "Search capture failed");
+    tap(app, SDLK_COMMA, SDL_KMOD_CTRL);
+    require(app.frame(output / "devices.bmp"), "Device capture failed");
+    if (window.font_scale >= 2.0f) {
+        SDL_Event scroll{};
+        scroll.type = SDL_EVENT_MOUSE_WHEEL;
+        scroll.wheel.windowID = app.window_id();
+        scroll.wheel.y = -4;
+        scroll.wheel.integer_y = -4;
+        scroll.wheel.mouse_x = static_cast<float>(window.width) * 0.5f;
+        scroll.wheel.mouse_y = static_cast<float>(window.height) * 0.5f;
+        require(SDL_PushEvent(&scroll), "Could not scroll the device panel");
+        app.frame();
+        require(app.frame(output / "devices-scroll.bmp"), "Scrolled device capture failed");
+    }
+
+    int width = 0, height = 0;
+    auto* handle = SDL_GetWindowFromID(app.window_id());
+    require(SDL_GetWindowSizeInPixels(handle, &width, &height), "Could not read the capture viewport");
+    const auto ms = [](auto duration) { return std::chrono::duration<double, std::milli>(duration).count(); };
+    std::cout << "{\"width\":" << width << ",\"height\":" << height << ",\"font_scale\":" << window.font_scale
+              << ",\"display_scale\":" << SDL_GetWindowDisplayScale(handle)
+              << ",\"driver\":" << quote(SDL_GetCurrentVideoDriver()) << ",\"filename_feedback_ms\":" << ms(feedback_ready - feedback)
+              << ",\"indexing_during_filename_search\":" << (indexing_during_filename_search ? "true" : "false")
+              << ",\"stable_ms\":" << ms(stable - typed) << ",\"embedding\":" << quote(observed.local.embedding.device)
+              << ",\"reranking\":" << quote(observed.local.reranking.device) << ",\"rows\":[";
+    bool first = true;
+    for (const auto& row : *observed.matches) {
+        std::cout << (first ? "" : ",") << quote(row.path);
+        first = false;
+    }
+    std::cout << "]}\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        require(argc == 5 || argc == 6, "Expected output, width, height, text scale, and optional mode");
+        require(argc == 5 || argc == 6 || argc == 10, "Expected output, width, height, text scale, and optional mode");
         const auto output = native_path(argv[1]);
         fs::create_directories(output);
-        const WindowOptions window{std::stoi(argv[2]), std::stoi(argv[3]), std::stof(argv[4]) / 100, {}};
-        if (argc == 6 && std::string_view(argv[5]) == "details") {
+        WindowOptions window{std::stoi(argv[2]), std::stoi(argv[3]), std::stof(argv[4]) / 100, {}};
+        if (argc == 10) {
+            require(std::string_view(argv[5]) == "device", "Expected device journey mode");
+            window.private_base = native_path(argv[7]);
+            device_journey(output, window, native_path(argv[6]), argv[8], argv[9]);
+        } else if (argc == 6 && std::string_view(argv[5]) == "details") {
             details_journey(output, window);
             std::cout << "Preview provenance, missing model, fallback, typed filters and explicit file opening passed\n";
         } else {

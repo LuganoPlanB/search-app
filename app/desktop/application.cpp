@@ -500,14 +500,20 @@ struct Application::Impl {
             ImGui::SetKeyboardFocusHere();
             focus_search = false;
         }
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {44 + 5 * (zoom - 1), ImGui::GetStyle().FramePadding.y});
+        const auto search_gutter = 44 + 5 * (zoom - 1);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {search_gutter, ImGui::GetStyle().FramePadding.y});
         ImGui::PushStyleColor(ImGuiCol_NavCursor, {0, 0, 0, 0});
         if (ImGui::InputTextWithHint("##Search files", "Search files", query.data(), query.size())) {
             filter.text = query.data();
             workspace.search(filter);
         }
-        focus_outline(colors.control.focused);
         search_active = ImGui::IsItemActive() || ImGui::IsItemFocused();
+        // ImGui scrolls long input across the frame's padding. Keep the
+        // stationary icon legible while the input text scrolls underneath.
+        draw.AddRectFilled({margin + 1, top + 1}, {margin + search_gutter, top + field_height - 1},
+            ImGui::GetColorU32(ImGuiCol_FrameBg), std::max(0.f, ImGui::GetStyle().FrameRounding - 1),
+            ImDrawFlags_RoundCornersLeft);
+        focus_outline(colors.control.focused);
         ImGui::PopStyleColor();
         ImGui::PopStyleVar();
         const auto icon_size = 17 + 3 * zoom;

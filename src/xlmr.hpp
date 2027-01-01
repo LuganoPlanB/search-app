@@ -20,6 +20,7 @@ private:
     sentencepiece::SentencePieceProcessor processor_;
 };
 
-[[nodiscard]] TokenBatch pad_xlmr(std::span<const std::vector<int64_t>> encoded, bool token_types);
+[[nodiscard]] TokenBatch pad_xlmr(std::span<const std::vector<int64_t>> encoded, bool token_types,
+                                  size_t minimum_width = 0);
 
 } // namespace planb::llm::detail

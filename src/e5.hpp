@@ -10,10 +10,11 @@ class E5Tokenizer {
 public:
     E5Tokenizer(const std::filesystem::path& path, const ModelFile& file, std::stop_token stop)
         : tokenizer_(path, file, stop) {}
-    [[nodiscard]] TokenBatch batch(std::span<const planb_llm_text> texts, std::stop_token stop) const;
+    [[nodiscard]] TokenBatch batch(std::span<const planb_llm_text> texts, std::stop_token stop,
+                                   size_t max_tokens = e5_max_tokens) const;
 
 private:
-    [[nodiscard]] std::vector<int64_t> encode(const planb_llm_text& text) const;
+    [[nodiscard]] std::vector<int64_t> encode(const planb_llm_text& text, size_t max_tokens) const;
     XlmRTokenizer tokenizer_;
 };
 

@@ -214,6 +214,47 @@ void transactions(const char *runtime, const char *int8, const char *fp32) {
     std::cout << "snapshot disk bytes " << created.active_bytes << " for five one-vector documents\n";
 
     {
+        const auto snapshot = [&] {
+            std::ifstream file(profile / "passages.v1", std::ios::binary);
+            CHECK(file.good());
+            return std::string(std::istreambuf_iterator<char>(file), {});
+        };
+        const auto saved = snapshot();
+        const auto docs = corpus.input(true);
+        const auto reject = [&](const planb_search_semantic_model &model) {
+            const planb_search_semantic_options options{sizeof(options), 0, profile_path.c_str(), quota,
+                &Access::check, &access, &model};
+            planb_search_semantic *raw = nullptr;
+            CHECK(planb_search_semantic_open(&options, nullptr, &raw).code == PLANB_SEARCH_INVALID_ARGUMENT && !raw);
+            planb_search_semantic_refresh_info info{sizeof(info)};
+            CHECK(planb_search_semantic_refresh(index.get(), docs.data(), docs.size(), &model, nullptr, nullptr,
+                nullptr, &info).code == PLANB_SEARCH_INVALID_ARGUMENT);
+        };
+        for (const auto variant : {PLANB_LLM_E5_INT8, PLANB_LLM_E5_FP32}) {
+            auto model = variant == PLANB_LLM_E5_INT8 ? low : high;
+            for (const auto mode : {PLANB_LLM_ONNX_HARDWARE, PLANB_LLM_ONNX_FORCE_NPU, PLANB_LLM_ONNX_FORCE_GPU,
+                                    PLANB_LLM_OPENVINO_NPU, PLANB_LLM_OPENVINO_GPU}) {
+                const planb_llm_session_options session{sizeof(session), mode, nullptr, 0, 0};
+                model.session = &session;
+                reject(model);
+            }
+        }
+        auto model = low;
+        const planb_llm_session_options undersized{0, PLANB_LLM_CPU, nullptr, 0, 0};
+        model.session = &undersized;
+        reject(model);
+        model.variant = PLANB_LLM_E5_FP16;
+        model.session = nullptr;
+        reject(model);
+        const planb_llm_session_options cpu{sizeof(cpu), PLANB_LLM_CPU, nullptr, 0, 0};
+        model.session = &cpu;
+        reject(model);
+        CHECK(snapshot() == saved);
+        compare_flat(corpus, index, low, query);
+        std::cout << "incompatible device requests preserved the CPU generation and query results\n";
+    }
+
+    {
         const auto separate = open(workspace.directory / "separate", access, low, quota);
         CHECK(planb_search_semantic_results_count(search(separate, query, 3).get()) == 0);
     }

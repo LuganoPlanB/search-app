@@ -1,4 +1,5 @@
 #include "providers.hpp"
+#include "../neural_profiles.hpp"
 #include "../source_file.hpp"
 
 #include <planb/commands.h>
@@ -180,6 +181,10 @@ FeatureStatus onnx_status(const planb_llm_selection& selected) {
     const bool fallback = selected.requested == PLANB_LLM_ONNX_HARDWARE && selected.device == PLANB_LLM_DEVICE_CPU;
     const auto* device = fallback ? "CPU fallback" : selected.device == PLANB_LLM_DEVICE_NPU ? "NPU" :
         selected.device == PLANB_LLM_DEVICE_GPU ? "GPU" : "CPU";
+    if (experimental_device(selected.requested))
+        return {selected.run_succeeded ? "Experimental · ran" : "Experimental · ready", device,
+            selected.run_succeeded ? "OpenVINO inference completed on the selected device. Full operator placement is unverified." :
+                "OpenVINO compiled for the selected device. Inference is pending."};
     std::string detail;
     if (fallback) {
         switch (selected.reason) {
@@ -307,22 +312,33 @@ struct Providers::Impl {
     void semantic_index(const search::root& inventory, const Cancelled& cancelled) {
         if (settings.embedding == ModelChoice::off)
             return;
-        if (settings.runtime.empty() || missing_path(settings.runtime)) {
-            info.embedding = {"Missing runtime", {}, "Select the approved local ONNX Runtime library."};
+        const bool experimental = settings.embedding == ModelChoice::alternative;
+        if (experimental && !settings.hardware) {
+            info.embedding = {"Select hardware mode", {}, "E5 FP16 requires an explicit OpenVINO device."};
             return;
         }
-        if (missing_path(settings.embedding_directory, true)) {
-            info.embedding = {"Missing local model", {}, "The selected E5 INT8 directory is absent."};
+        const auto mode = experimental ? experimental_mode(settings) : PLANB_LLM_CPU;
+        const auto& runtime = experimental ? settings.openvino_runtime : settings.runtime;
+        const auto& pack = experimental ? settings.experimental_embedding_directory : settings.embedding_directory;
+        if (runtime.empty() || missing_path(runtime)) {
+            info.embedding = {"Missing runtime", {}, experimental ? "Select the pinned OpenVINO library." :
+                "Select the pinned ONNX Runtime library."};
             return;
         }
-        const auto directory = scope / "semantic";
+        if ((experimental && pack.empty()) || missing_path(pack, true)) {
+            info.embedding = {"Missing local model", {}, experimental ? "Select the pinned E5 FP16 directory." :
+                "The selected E5 INT8 directory is absent."};
+            return;
+        }
+        const auto directory = scope / semantic_store(mode);
         if (inventory.partial() && !fs::is_directory(directory)) {
             info.embedding = {"Incomplete source index", {}, "Complete the folder scan before building a search generation."};
             return;
         }
         const auto profile = utf8(directory);
-        const planb_search_semantic_model model{sizeof(model), PLANB_LLM_E5_INT8, settings.runtime.c_str(),
-            optional(settings.embedding_directory)};
+        const planb_llm_session_options session{sizeof(session), mode, nullptr, 0, 0};
+        const planb_search_semantic_model model{sizeof(model),
+            experimental ? PLANB_LLM_E5_FP16 : PLANB_LLM_E5_INT8, runtime.c_str(), optional(pack), &session};
         const planb_search_semantic_options options{sizeof(options), 0, profile.c_str(), 512ull * 1024 * 1024,
             semantic_access, &folder, &model};
         CancelToken stop(cancelled);
@@ -330,11 +346,12 @@ struct Providers::Impl {
         const auto status = planb_search_semantic_open(&options, stop.get(), &raw);
         if (status.code != PLANB_SEARCH_OK) {
             info.embedding = {status.domain == PLANB_SEARCH_DOMAIN_LLM ? llm_failure(status.detail) : "Unavailable",
-                {}, "E5 INT8 requires a verified local model and CPU ONNX runtime."};
+                {}, experimental ? "The experimental E5 FP16 profile could not open on the selected device." :
+                    "E5 INT8 requires a verified local model and CPU ONNX Runtime."};
             return;
         }
         semantic.reset(raw);
-        info.embedding = {"Verified model · ready", "Unconfirmed", "The installed semantic index uses CPU ONNX."};
+        embedding_status();
         if (inventory.partial()) {
             info.embedding.detail = "The incomplete scan preserves the earlier semantic generation.";
             return;
@@ -381,35 +398,47 @@ struct Providers::Impl {
         outcome.size = sizeof(outcome);
         const auto result = planb_search_semantic_refresh(semantic.get(), documents.data(), documents.size(),
             nullptr, nullptr, nullptr, stop.get(), &outcome);
-        if (result.code == PLANB_SEARCH_OK && outcome.embedded_passages)
-            info.embedding = {"Verified model · ran", "CPU", "E5 INT8 indexed local UTF-8 text with CPU ONNX."};
-        else if (result.code != PLANB_SEARCH_OK)
+        if (result.code == PLANB_SEARCH_OK)
+            embedding_status();
+        else
             info.embedding.detail = "The semantic refresh did not complete; the earlier generation was preserved.";
+    }
+
+    void embedding_status() {
+        planb_llm_selection actual{};
+        if (semantic && planb_search_semantic_selection(semantic.get(), &actual).code == PLANB_SEARCH_OK)
+            info.embedding = onnx_status(actual);
     }
 
     void open_ranker(const Cancelled& cancelled) {
         if (settings.reranking == ModelChoice::off)
             return;
-        if (settings.runtime.empty() || missing_path(settings.runtime)) {
-            info.reranking = {"Missing runtime", {}, "Select the approved local ONNX Runtime library."};
+        const bool experimental = settings.reranking == ModelChoice::alternative;
+        if (experimental && !settings.hardware) {
+            info.reranking = {"Select hardware mode", {}, "Floating-point mMARCO requires an explicit OpenVINO device."};
             return;
         }
-        if (missing_path(settings.reranker_directory, true)) {
-            info.reranking = {"Missing local model", {}, "The selected mMARCO INT8 directory is absent."};
+        const auto mode = experimental ? experimental_mode(settings) : PLANB_LLM_CPU;
+        const auto& runtime = experimental ? settings.openvino_runtime : settings.runtime;
+        const auto& pack = experimental ? settings.experimental_reranker_directory : settings.reranker_directory;
+        if (runtime.empty() || missing_path(runtime)) {
+            info.reranking = {"Missing runtime", {}, experimental ? "Select the pinned OpenVINO library." :
+                "Select the pinned ONNX Runtime library."};
             return;
         }
-        std::vector<planb_llm_installed_provider> providers;
-        for (const auto& item : settings.providers)
-            if (const auto bytes = artifact_size(item); settings.hardware && bytes)
-                providers.push_back({item.path.c_str(), *bytes, item.digest.c_str()});
-        const planb_llm_session_options options{sizeof(options), settings.hardware ? PLANB_LLM_ONNX_HARDWARE : PLANB_LLM_CPU,
-            providers.data(), providers.size(), 0};
+        if ((experimental && pack.empty()) || missing_path(pack, true)) {
+            info.reranking = {"Missing local model", {}, experimental ? "Select the pinned floating-point mMARCO directory." :
+                "The selected mMARCO INT8 directory is absent."};
+            return;
+        }
+        const planb_llm_session_options options{sizeof(options), mode, nullptr, 0, 0};
         CancelToken stop(cancelled);
         planb_llm_reranker* raw = nullptr;
-        const auto status = planb_llm_reranker_open_with_options(settings.runtime.c_str(),
-            optional(settings.reranker_directory), &options, stop.get(), &raw);
+        const auto status = planb_llm_reranker_open_with_options(runtime.c_str(), optional(pack), &options, stop.get(), &raw);
         if (status != PLANB_LLM_OK) {
-            info.reranking = {llm_failure(status), {}, "Reranking requires the verified local mMARCO INT8 pack."};
+            info.reranking = {llm_failure(status), {}, experimental ?
+                "The experimental floating-point mMARCO profile could not open on the selected device." :
+                "Reranking requires the verified local mMARCO INT8 pack."};
             return;
         }
         ranker.reset(raw);
@@ -456,6 +485,7 @@ void Providers::refresh(const LocalSettings& settings, const fs::path& private_b
     auto& p = *data_;
     p.settings = settings;
     p.info.requested_hardware = settings.hardware;
+    p.info.requested_experimental_gpu = settings.experimental_gpu;
     p.base = private_base;
     p.folder = folder.empty() ? folder : fs::canonical(folder);
     if (settings.filters != ModelChoice::off)
@@ -469,6 +499,8 @@ void Providers::refresh(const LocalSettings& settings, const fs::path& private_b
             p.scope = private_scope(private_base, p.folder);
             const auto storage = llm::model_storage();
             const std::array layout{native_path(settings.recoll_bundle), native_path(settings.runtime),
+                native_path(settings.openvino_runtime), native_path(settings.experimental_embedding_directory),
+                native_path(settings.experimental_reranker_directory),
                 native_path(settings.embedding_directory), native_path(settings.reranker_directory),
                 native_path(settings.filter_model), native_path(settings.speech_model),
                 native_path(settings.transcribe.path), native_path(settings.providers[0].path),
@@ -544,9 +576,12 @@ void Providers::query_completed(const planb_search_hybrid_event_info& final,
     const planb_search_hybrid_ai_event_info& ai) {
     if (final.content_health.state == PLANB_SEARCH_HYBRID_FAILED)
         data_->info.content.detail = "Document search was unavailable for this query. Filename matches are preserved.";
-    if (data_->semantic && ai.semantic_health.state == PLANB_SEARCH_HYBRID_COMPLETE && ai.semantic_health.candidates)
-        data_->info.embedding = {"Verified model · ran", "CPU", "E5 INT8 supplied semantic results using CPU ONNX."};
+    data_->embedding_status();
     data_->ranker_status();
+    if (ai.semantic_health.state == PLANB_SEARCH_HYBRID_FAILED)
+        data_->info.embedding.detail = "The semantic provider failed on the latest query.";
+    if (ai.rerank_health.state == PLANB_SEARCH_HYBRID_FAILED)
+        data_->info.reranking.detail = "The reranking provider failed on the latest query.";
 }
 
 void Providers::append_transcripts(const Filter& filter, std::vector<Match>& rows, const Cancelled& cancelled) {

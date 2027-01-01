@@ -72,7 +72,11 @@ void choice(const char* id, const char* label, ModelChoice& selected, const Feat
     const auto selected_index = static_cast<size_t>(selected);
     const auto x = ImGui::GetCursorScreenPos().x;
     const auto room = ImGui::GetContentRegionAvail().x;
-    const auto choice_width = std::min(room, std::max(148.f, ImGui::GetFontSize() * 7.5f));
+    auto label_room = 148.f;
+    for (const auto* option : labels)
+        if (option)
+            label_room = std::max(label_room, ImGui::CalcTextSize(option).x + ImGui::GetFrameHeight() + 16);
+    const auto choice_width = std::min(room, label_room);
     const auto label_width = ImGui::CalcTextSize(label).x;
     const bool inline_choice = room >= label_width + choice_width + 16;
     if (inline_choice) ImGui::AlignTextToFramePadding();
@@ -187,10 +191,21 @@ void draw_settings(LocalSettings& draft, const LocalReport& report, std::string_
     if (draft.hardware != report.requested_hardware)
         wrapped(report.requested_hardware ? "Applied request: Hardware accelerated (ONNX)" : "Applied request: CPU",
             theme.semantic.textSecondary);
+    if (draft.hardware) {
+        ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 15));
+        if (imkit::BeginCombo("##Experimental device", draft.experimental_gpu ? "OpenVINO GPU" : "OpenVINO NPU")) {
+            if (ImGui::Selectable("OpenVINO NPU", !draft.experimental_gpu)) draft.experimental_gpu = false;
+            if (ImGui::Selectable("OpenVINO GPU", draft.experimental_gpu)) draft.experimental_gpu = true;
+            imkit::EndCombo();
+        }
+        if (report.requested_hardware && draft.experimental_gpu != report.requested_experimental_gpu)
+            wrapped(report.requested_experimental_gpu ? "Applied experimental device: GPU" : "Applied experimental device: NPU",
+                theme.semantic.textSecondary);
+    }
 
     section("Local model packs", theme);
-    choice("embedding", "Embeddings · E5 INT8", draft.embedding, report.embedding, theme, "E5 INT8");
-    choice("reranking", "Reranking · mMARCO", draft.reranking, report.reranking, theme, "mMARCO INT8");
+    choice("embedding", "Embeddings", draft.embedding, report.embedding, theme, "E5 INT8", "E5 FP16 (experimental)");
+    choice("reranking", "Reranking", draft.reranking, report.reranking, theme, "mMARCO INT8", "mMARCO float (experimental)");
     choice("filters", "BotPsy filters · CPU GGUF", draft.filters, report.filters, theme, "BotPsy GGUF");
     choice("speech", "Transcript indexing · CPU", draft.speech, report.speech, theme,
         "Whisper Turbo", "Whisper Tiny");
@@ -198,7 +213,7 @@ void draw_settings(LocalSettings& draft, const LocalReport& report, std::string_
     if (ImGui::GetContentRegionAvail().x < 620)
         ImGui::Spacing();
     if (ImGui::CollapsingHeader("Local paths and providers")) {
-        wrapped("Blank model paths use the verified local cache. Auto selects the qualified pack for the feature.",
+        wrapped("Auto uses the qualified CPU model. Experimental models require their own local publisher files.",
             theme.semantic.textSecondary);
         input("Recoll bundle", draft.recoll_bundle, "Approved local Plan A bundle directory", theme);
         wrapped(report.content.availability + (report.content.detail.empty() ? "" : " · " + report.content.detail),
@@ -208,8 +223,9 @@ void draw_settings(LocalSettings& draft, const LocalReport& report, std::string_
         input("mMARCO INT8 directory", draft.reranker_directory, "Optional publisher snapshot directory", theme);
         input("BotPsy GGUF file", draft.filter_model, "Optional verified local model file", theme);
         input("Whisper model file", draft.speech_model, "Optional verified local GGML file", theme);
-        artifact("Qualified ONNX provider 1", draft.providers[0], theme);
-        artifact("Qualified ONNX provider 2", draft.providers[1], theme);
+        input("OpenVINO Runtime", draft.openvino_runtime, "Pinned openvino_c.dll in the local runtime folder", theme);
+        input("E5 FP16 directory", draft.experimental_embedding_directory, "Required for experimental embeddings", theme);
+        input("mMARCO float directory", draft.experimental_reranker_directory, "Required for experimental reranking", theme);
         artifact("Approved Transcribe CLI", draft.transcribe, theme);
         input("Transcribe release version", draft.transcribe_version, "Version from the approved release manifest", theme);
     }

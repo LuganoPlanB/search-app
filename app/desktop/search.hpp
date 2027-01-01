@@ -49,6 +49,7 @@ struct LocalReport {
     bool busy = false;
     bool transcribing = false;
     bool requested_hardware = false;
+    bool requested_experimental_gpu = false;
 };
 
 struct Filter {

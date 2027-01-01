@@ -1,4 +1,5 @@
 #include "cli.hpp"
+#include "neural_profiles.hpp"
 #include "source_file.hpp"
 
 #include <planb/commands.h>
@@ -212,16 +213,18 @@ struct Files {
     fs::path profile;
     fs::path bundle;
     std::string runtime;
+    std::string openvino;
     std::string models;
 
     explicit Files(const Options& options)
         : root(location(options, "--root")), profile(location(options, "--profile")),
           bundle(location(options, "--recoll-bundle")), runtime(utf8(location(options, "--onnx-runtime"))),
+          openvino(utf8(location(options, "--openvino-runtime"))),
           models(utf8(location(options, "--model-dir"))) {
         if (profile.empty())
             return;
         const auto storage = llm::model_storage();
-        const std::array other_paths{root, bundle, native_path(models), native_path(runtime),
+        const std::array other_paths{root, bundle, native_path(models), native_path(runtime), native_path(openvino),
             location(options, "--query-model-file"), location(options, "--speech-model-file"),
             storage.registry, storage.hub, storage.compiled};
         for (const auto& other : other_paths) {
@@ -231,7 +234,8 @@ struct Files {
             if (inside(checked, profile) || inside(profile, checked))
                 usage("Keep the profile separate from watched roots, bundles, runtimes and model storage");
         }
-        for (const auto* name : {"recoll", "semantic", "transcripts"})
+        for (const auto* name : {"recoll", "semantic", "transcripts", semantic_store(PLANB_LLM_OPENVINO_NPU),
+                                 semantic_store(PLANB_LLM_OPENVINO_GPU)})
             if (fs::is_symlink(fs::symlink_status(profile / name)))
                 usage("Use profile stores without symbolic links");
     }
@@ -310,20 +314,36 @@ planb_search_content_run content_run(const Options& options, Stop& stop) {
         1, 300000, "--timeout-ms"), Stop::poll, &stop};
 }
 
+enum class NeuralChoice { off, pinned, experimental };
+
 bool feature(std::string_view value, std::string_view model, std::string_view option) {
     if (value != "off" && value != "auto" && value != model)
         usage("Invalid " + std::string(option));
     return value != "off";
 }
 
+NeuralChoice neural_choice(std::string_view value, std::string_view model,
+                           std::string_view experimental, std::string_view option) {
+    if (value == experimental)
+        return NeuralChoice::experimental;
+    if (value != "off" && value != "auto" && value != model)
+        usage("Invalid " + std::string(option));
+    return value == "off" ? NeuralChoice::off : NeuralChoice::pinned;
+}
+
 planb_llm_mode requested_mode(const Options& options) {
     const auto mode = options.get("--device", "cpu");
+    if (mode == "openvino-npu" || mode == "openvino-gpu") {
+        if (!options.providers.empty())
+            usage("OpenVINO selections use --openvino-runtime");
+        return mode == "openvino-npu" ? PLANB_LLM_OPENVINO_NPU : PLANB_LLM_OPENVINO_GPU;
+    }
     if (mode == "onnx")
         return PLANB_LLM_ONNX_HARDWARE;
     if (mode == "npu" || mode == "gpu")
         return mode == "npu" ? PLANB_LLM_ONNX_FORCE_NPU : PLANB_LLM_ONNX_FORCE_GPU;
-    if (mode != "cpu")
-        usage("--device expects cpu, onnx, npu or gpu");
+    if (mode != "cpu" && mode != "auto")
+        usage("--device expects auto, cpu, onnx, openvino-npu or openvino-gpu");
     if (!options.providers.empty())
         usage("--ep requires --device onnx, npu or gpu");
     return PLANB_LLM_CPU;
@@ -334,6 +354,8 @@ std::string_view mode_name(planb_llm_mode mode) {
     case PLANB_LLM_ONNX_HARDWARE: return "onnx";
     case PLANB_LLM_ONNX_FORCE_NPU: return "npu";
     case PLANB_LLM_ONNX_FORCE_GPU: return "gpu";
+    case PLANB_LLM_OPENVINO_NPU: return "openvino-npu";
+    case PLANB_LLM_OPENVINO_GPU: return "openvino-gpu";
     default: return "cpu";
     }
 }
@@ -360,15 +382,26 @@ struct Session {
     [[nodiscard]] bool forced() const noexcept {
         return options.mode == PLANB_LLM_ONNX_FORCE_NPU || options.mode == PLANB_LLM_ONNX_FORCE_GPU;
     }
+
+    [[nodiscard]] planb_llm_session_options model_options(NeuralChoice choice, bool probe = false) const {
+        if (choice == NeuralChoice::experimental) {
+            if (!experimental_device(options.mode))
+                usage("An experimental model requires --device openvino-npu or openvino-gpu");
+            return options;
+        }
+        if (probe && !experimental_device(options.mode))
+            return options;
+        return {sizeof(options), PLANB_LLM_CPU, nullptr, 0, 0};
+    }
 };
 
 std::string selection(std::string_view model, const planb_llm_provider_info& provider,
                       const planb_llm_selection& selected) {
-    const char* device = selected.device == PLANB_LLM_DEVICE_NPU ? "npu" :
-        selected.device == PLANB_LLM_DEVICE_GPU ? "gpu" : "cpu";
     return "{\"model\":" + quote(model) + ",\"revision\":" + quote(provider.model_revision) +
         ",\"provider\":" + quote(provider.provider) + ",\"runtime\":" + quote(provider.runtime_version) +
-        ",\"requested\":" + quote(mode_name(selected.requested)) + ",\"device\":" + quote(device) +
+        ",\"signature\":" + quote(provider.signature) + ",\"max_tokens\":" + number(provider.max_tokens) +
+        ",\"experimental\":" + boolean(experimental_device(selected.requested)) +
+        ",\"requested\":" + quote(mode_name(selected.requested)) + ",\"device\":" + quote(inference_device(selected.device)) +
         ",\"placement\":" + number(selected.placement) + ",\"last_hardware_placement\":" +
         number(selected.last_hardware_placement) + ",\"reason\":" + number(selected.reason) +
         ",\"phases\":" + number(selected.phases) + ",\"vendor_id\":" + number(selected.vendor_id) +
@@ -383,19 +416,29 @@ std::string model_directory(const Files& files, std::string_view model) {
     return files.models.empty() ? std::string{} : utf8(native_path(files.models) / native_path(model));
 }
 
-void require_runtime(const Files& files) {
-    if (files.runtime.empty())
-        throw Failure{"provider_unavailable", "Provide a pinned --onnx-runtime library", 3, {}};
+const std::string& require_runtime(const Files& files, planb_llm_mode mode) {
+    const bool direct = experimental_device(mode);
+    const auto& runtime = direct ? files.openvino : files.runtime;
+    if (runtime.empty())
+        throw Failure{"provider_unavailable", direct ? "Provide the pinned --openvino-runtime library" :
+            "Provide a pinned --onnx-runtime library", 3, {}};
+    if (direct && files.models.empty())
+        usage("Provide --model-dir for an experimental publisher model");
+    return runtime;
 }
 
 using Reranker = Handle<planb_llm_reranker, planb_llm_reranker_destroy>;
 
-Reranker open_reranker(const Files& files, const Session& session, const LlmStop& stop) {
-    require_runtime(files);
-    const auto directory = model_directory(files, "mmarco-int8");
+const char* embedding_name(NeuralChoice choice) {
+    return choice == NeuralChoice::experimental ? "e5-fp16" : "e5-int8";
+}
+
+Reranker open_reranker(const Files& files, const planb_llm_session_options& options, const LlmStop& stop) {
+    const auto& runtime = require_runtime(files, options.mode);
+    const auto directory = model_directory(files, experimental_device(options.mode) ? "mmarco-float" : "mmarco-int8");
     planb_llm_reranker* raw = nullptr;
-    check_llm(planb_llm_reranker_open_with_options(files.runtime.c_str(), optional(directory),
-        &session.options, stop.token.get(), &raw));
+    check_llm(planb_llm_reranker_open_with_options(runtime.c_str(), optional(directory),
+        &options, stop.token.get(), &raw));
     return {raw, planb_llm_reranker_destroy};
 }
 
@@ -404,7 +447,7 @@ std::string reranker_selection(const Reranker& model) {
     planb_llm_selection selected{};
     check_llm(planb_llm_reranker_info(model.get(), &provider));
     check_llm(planb_llm_reranker_selection(model.get(), &selected));
-    return selection("mmarco-int8", provider, selected);
+    return selection(experimental_device(selected.requested) ? "mmarco-float" : "mmarco-int8", provider, selected);
 }
 
 struct Helper {
@@ -451,37 +494,41 @@ Result capabilities(const Options& options) {
     return {",\"sdk_abi\":" + number(planb_search_get_abi_version()) +
         ",\"flags\":" + number(value.flags) + ",\"path_encoding\":" + number(value.path_encoding) +
         ",\"offline_only\":true,\"recoll_platform\":" + boolean(recoll_platform) +
-        ",\"speech_helper\":" + speech + ",\"onnx_preference\":[\"npu\",\"gpu\",\"cpu\"],"
+        ",\"speech_helper\":" + speech + ",\"auto_device\":\"cpu\","
+        "\"onnx_preference\":[\"npu\",\"gpu\",\"cpu\"],"
+        "\"experimental_models\":{\"embedding\":[\"e5-fp16\"],\"reranking\":[\"mmarco-float\"]},"
         "\"models\":{\"embedding\":[\"e5-int8\"],\"reranking\":[\"mmarco-int8\"],"
         "\"interpretation\":[\"botpsy\"],\"speech\":[\"whisper-turbo\",\"whisper-tiny\"]}"};
 }
 
 Result devices(const Options& options, const Files& files, const Stop& stop) {
     no_positionals(options);
-    const auto embedding = feature(options.get("--embedding", "off"), "e5-int8", "--embedding");
-    const auto reranking = feature(options.get("--reranker", "off"), "mmarco-int8", "--reranker");
+    const auto embedding = neural_choice(options.get("--embedding", "off"), "e5-int8", "e5-fp16", "--embedding");
+    const auto reranking = neural_choice(options.get("--reranker", "off"), "mmarco-int8", "mmarco-float", "--reranker");
     const Session session(options);
     std::string fields = ",\"requested\":" + quote(mode_name(session.options.mode)) +
         ",\"interpretation\":{\"device\":\"cpu\",\"format\":\"gguf\",\"opened\":false}";
-    if (!embedding && !reranking)
+    if (embedding == NeuralChoice::off && reranking == NeuralChoice::off)
         return {fields + ",\"embedding\":null,\"reranking\":null"};
     LlmStop llm_stop(stop);
     std::string embed = "null", rank = "null";
-    if (embedding) {
-        require_runtime(files);
-        const auto directory = model_directory(files, "e5-int8");
+    if (embedding != NeuralChoice::off) {
+        const auto model_options = session.model_options(embedding, true);
+        const auto& runtime = require_runtime(files, model_options.mode);
+        const auto directory = model_directory(files, embedding_name(embedding));
+        const auto variant = embedding == NeuralChoice::experimental ? PLANB_LLM_E5_FP16 : PLANB_LLM_E5_INT8;
         planb_llm_embedder* raw = nullptr;
-        check_llm(planb_llm_embedder_open_with_options(PLANB_LLM_E5_INT8, files.runtime.c_str(),
-            optional(directory), &session.options, llm_stop.token.get(), &raw));
+        check_llm(planb_llm_embedder_open_with_options(variant, runtime.c_str(),
+            optional(directory), &model_options, llm_stop.token.get(), &raw));
         Handle<planb_llm_embedder, planb_llm_embedder_destroy> model(raw, planb_llm_embedder_destroy);
         planb_llm_provider_info provider{};
         planb_llm_selection selected{};
         check_llm(planb_llm_embedder_info(model.get(), &provider));
         check_llm(planb_llm_embedder_selection(model.get(), &selected));
-        embed = selection("e5-int8", provider, selected);
+        embed = selection(embedding_name(embedding), provider, selected);
     }
-    if (reranking)
-        rank = reranker_selection(open_reranker(files, session, llm_stop));
+    if (reranking != NeuralChoice::off)
+        rank = reranker_selection(open_reranker(files, session.model_options(reranking, true), llm_stop));
     return {fields + ",\"embedding\":" + embed + ",\"reranking\":" + rank};
 }
 
@@ -490,18 +537,19 @@ constexpr size_t corpus_files_max = 100000;
 
 using Semantic = Handle<planb_search_semantic, planb_search_semantic_release>;
 
-Semantic open_semantic(const Files& files, const LlmStop& stop, bool create) {
+Semantic open_semantic(const Files& files, const planb_llm_session_options& session, NeuralChoice choice,
+                       const LlmStop& stop, bool create) {
     files.require_profile();
-    require_runtime(files);
-    const auto directory = (files.profile / "semantic");
+    const auto& runtime = require_runtime(files, session.mode);
+    const auto directory = (files.profile / semantic_store(session.mode));
     if (create)
         fs::create_directories(files.profile);
     else if (!fs::is_directory(directory))
         throw Failure{"index_missing", "Run index or refresh with --embedding first", 3, {}};
     const auto store = utf8(directory);
-    const auto model_dir = model_directory(files, "e5-int8");
-    const planb_search_semantic_model model{sizeof(model), PLANB_LLM_E5_INT8,
-        files.runtime.c_str(), optional(model_dir)};
+    const auto model_dir = model_directory(files, embedding_name(choice));
+    const auto variant = choice == NeuralChoice::experimental ? PLANB_LLM_E5_FP16 : PLANB_LLM_E5_INT8;
+    const planb_search_semantic_model model{sizeof(model), variant, runtime.c_str(), optional(model_dir), &session};
     const planb_search_semantic_options options{sizeof(options), 0, store.c_str(),
         512 * 1024 * 1024, semantic_access, const_cast<fs::path*>(&files.root), &model};
     planb_search_semantic* raw = nullptr;
@@ -509,11 +557,23 @@ Semantic open_semantic(const Files& files, const LlmStop& stop, bool create) {
     return {raw, planb_search_semantic_release};
 }
 
-std::string refresh_semantic(const Files& files, const search::root& root, Stop& stop) {
+planb_llm_selection semantic_device(const Semantic& index) {
+    planb_llm_selection selected{};
+    check(planb_search_semantic_selection(index.get(), &selected));
+    return selected;
+}
+
+std::string semantic_selection(const planb_llm_selection& selected, NeuralChoice choice) {
+    return "{\"model\":" + quote(embedding_name(choice)) + ",\"device\":" + quote(inference_device(selected.device)) +
+        ",\"policy\":" + quote(experimental_device(selected.requested) ? "experimental_openvino" : "semantic_sdk_cpu") +
+        ",\"run_succeeded\":" + boolean(selected.run_succeeded != 0) + "}";
+}
+
+std::string refresh_semantic(const Files& files, const search::root& root, const planb_llm_session_options& session,
+                             NeuralChoice choice, Stop& stop) {
     if (root.partial())
         throw Failure{"partial", "Refresh requires a complete filename inventory", 4, {}};
     files.require_profile();
-    require_runtime(files);
     const planb_search_query_options all{sizeof(all), PLANB_SEARCH_QUERY_FILES_ONLY,
         nullptr, 0, nullptr, 0};
     const auto inventory = search::query::open(root, all);
@@ -560,12 +620,15 @@ std::string refresh_semantic(const Files& files, const search::root& root, Stop&
     for (const auto& item : corpus)
         documents.push_back({{search_text(item.path), {}, search_text(item.revision)}, search_text(item.text)});
     LlmStop llm_stop(stop);
-    const auto index = open_semantic(files, llm_stop, true);
+    const auto index = open_semantic(files, session, choice, llm_stop, true);
     planb_search_semantic_refresh_info info{};
     info.size = sizeof(info);
     check(planb_search_semantic_refresh(index.get(), documents.data(), documents.size(), nullptr,
         nullptr, nullptr, llm_stop.token.get(), &info));
-    return "{\"model\":\"e5-int8\",\"device\":\"cpu\",\"documents\":" + number(info.documents) +
+    const auto selected = semantic_device(index);
+    return "{\"model\":" + quote(embedding_name(choice)) + ",\"device\":" + quote(inference_device(selected.device)) +
+        ",\"selection\":" + semantic_selection(selected, choice) +
+        ",\"documents\":" + number(info.documents) +
         ",\"passages\":" + number(info.passages) + ",\"reused_documents\":" + number(info.reused_documents) +
         ",\"embedded_passages\":" + number(info.embedded_passages) +
         ",\"unsupported_files\":" + number(unsupported) +
@@ -574,11 +637,16 @@ std::string refresh_semantic(const Files& files, const search::root& root, Stop&
 
 Result index(const Options& options, const Files& files, Stop& stop) {
     no_positionals(options);
-    const bool embed = feature(options.get("--embedding", "off"), "e5-int8", "--embedding");
+    const auto embedding = neural_choice(options.get("--embedding", "off"), "e5-int8", "e5-fp16", "--embedding");
+    const bool embed = embedding != NeuralChoice::off;
+    const Session session(options);
+    if (session.forced())
+        usage("Use devices to open a forced ONNX diagnostic session");
+    const auto model = session.model_options(embedding);
     files.require_root();
     if (embed) {
         files.require_profile();
-        require_runtime(files);
+        require_runtime(files, model.mode);
     }
     std::cerr << "index: scanning root\n";
     const auto engine = search::engine::open(PLANB_SEARCH_CAP_FOLDER);
@@ -612,7 +680,7 @@ Result index(const Options& options, const Files& files, Stop& stop) {
         result.fields += ",\"content\":null";
     }
     result.fields += ",\"semantic\":";
-    result.fields += embed ? refresh_semantic(files, root, stop) : "null";
+    result.fields += embed ? refresh_semantic(files, root, model, embedding, stop) : "null";
     return result;
 }
 
@@ -697,8 +765,10 @@ Result find(const Options& options, const Files& files, Stop& stop) {
     const auto text = query_text(options, PLANB_SEARCH_CONTENT_TEXT_MAX, true);
     const auto offset = integer<uint32_t>(options.get("--offset", "0"), 0, 255, "--offset");
     const auto limit = integer<uint32_t>(options.get("--limit", "24"), 1, 256, "--limit");
-    const auto embedding = feature(options.get("--embedding", "off"), "e5-int8", "--embedding");
-    const auto reranking = feature(options.get("--reranker", "off"), "mmarco-int8", "--reranker");
+    const auto embed_choice = neural_choice(options.get("--embedding", "off"), "e5-int8", "e5-fp16", "--embedding");
+    const auto rank_choice = neural_choice(options.get("--reranker", "off"), "mmarco-int8", "mmarco-float", "--reranker");
+    const bool embedding = embed_choice != NeuralChoice::off;
+    const bool reranking = rank_choice != NeuralChoice::off;
     if (embedding != reranking)
         usage("Joint search requires both --embedding and --reranker");
     if (embedding && text.empty())
@@ -706,8 +776,11 @@ Result find(const Options& options, const Files& files, Stop& stop) {
     if (offset + limit > (embedding ? PLANB_SEARCH_HYBRID_JOINT_SOURCE_LIMIT : PLANB_SEARCH_HYBRID_LIMIT_MAX))
         usage("Offset plus limit exceeds the search window");
     const Session session(options);
-    if (session.forced() && !reranking)
-        usage("A forced ONNX device in search requires joint reranking");
+    if (session.forced())
+        usage("Use devices to open a forced ONNX diagnostic session");
+    const auto embed_session = session.model_options(embed_choice);
+    const auto rank_session = session.model_options(rank_choice);
+    const bool explicit_trial = embed_choice == NeuralChoice::experimental || rank_choice == NeuralChoice::experimental;
     const auto timeout = content_run(options, stop).timeout_ms;
     const auto engine = search::engine::open(PLANB_SEARCH_CAP_HYBRID);
     const auto root = open_root(engine, files, stop);
@@ -728,16 +801,16 @@ Result find(const Options& options, const Files& files, Stop& stop) {
     if (embedding) {
         try {
             llm_stop.emplace(stop);
-            semantic = open_semantic(files, *llm_stop, false);
-            reranker = open_reranker(files, session, *llm_stop);
+            semantic = open_semantic(files, embed_session, embed_choice, *llm_stop, false);
+            reranker = open_reranker(files, rank_session, *llm_stop);
         } catch (const search::error& error) {
             const auto mapped = failure(error.result());
-            if (mapped.code == 130 || session.forced())
+            if (mapped.code == 130 || explicit_trial)
                 throw;
             warning = mapped.message;
             ai_open_error = "{\"status\":" + quote(mapped.status) + mapped.fields + "}";
         } catch (const Failure& error) {
-            if (error.code == 130 || error.code == 2 || session.forced())
+            if (error.code == 130 || error.code == 2 || explicit_trial)
                 throw;
             warning = error.message;
             ai_open_error = "{\"status\":" + quote(error.status) + error.fields + "}";
@@ -835,7 +908,7 @@ Result find(const Options& options, const Files& files, Stop& stop) {
     if (embedding) {
         output += ",\"requested_device_mode\":" + quote(mode_name(session.options.mode));
         output += ",\"embedding_device\":";
-        output += joint ? "{\"model\":\"e5-int8\",\"device\":\"cpu\",\"policy\":\"semantic_sdk_cpu\"}" : "null";
+        output += joint ? semantic_selection(semantic_device(semantic), embed_choice) : "null";
         output += ",\"reranker_selection\":" + (reranker ? reranker_selection(reranker) : "null");
     }
     const bool partial = root.partial() || !warning.empty() || names.state == PLANB_SEARCH_HYBRID_FAILED ||
@@ -1005,13 +1078,13 @@ Result dispatch(std::string_view command, const std::vector<std::string>& argume
     Options options;
     if (command == "index" || command == "refresh") {
         options = parse(arguments, {"--root", "--profile", "--recoll-bundle", "--timeout-ms",
-            "--onnx-runtime", "--model-dir", "--embedding"});
+            "--onnx-runtime", "--openvino-runtime", "--model-dir", "--embedding", "--device"});
     } else if (command == "search") {
         options = parse(arguments, {"--root", "--profile", "--recoll-bundle", "--timeout-ms", "--offset",
             "--limit", "--extension", "--kind", "--under", "--modified-from", "--modified-through",
-            "--onnx-runtime", "--model-dir", "--embedding", "--reranker", "--device", "--ep"});
+            "--onnx-runtime", "--openvino-runtime", "--model-dir", "--embedding", "--reranker", "--device", "--ep"});
     } else if (command == "devices") {
-        options = parse(arguments, {"--onnx-runtime", "--model-dir", "--embedding", "--reranker",
+        options = parse(arguments, {"--onnx-runtime", "--openvino-runtime", "--model-dir", "--embedding", "--reranker",
             "--device", "--ep"});
     } else if (command == "interpret") {
         options = parse(arguments, {"--locale", "--date", "--timezone", "--timeout-ms",

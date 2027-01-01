@@ -2,13 +2,16 @@
 #include "llm_internal.hpp"
 #include "models_internal.hpp"
 
+#include <algorithm>
+
 namespace planb::llm::detail {
 
 TokenBatch mmarco_batch(const XlmRTokenizer& tokenizer, std::string_view query,
-                        std::span<const planb_llm_utf8> passages, std::stop_token stop) {
+                        std::span<const planb_llm_utf8> passages, std::stop_token stop, size_t max_tokens) {
     check_stop(stop);
-    const auto query_ids = tokenizer.encode(query, mmarco_query_tokens);
-    const auto passage_limit = xlmr_max_tokens - 4 - query_ids.size();
+    // At width 128 reserve room for passage content even for a long query.
+    const auto query_ids = tokenizer.encode(query, std::min(mmarco_query_tokens, max_tokens / 2));
+    const auto passage_limit = max_tokens - 4 - query_ids.size();
     std::vector<std::vector<int64_t>> encoded;
     encoded.reserve(passages.size());
     for (const auto& passage : passages) {
@@ -25,7 +28,7 @@ TokenBatch mmarco_batch(const XlmRTokenizer& tokenizer, std::string_view query,
         row.insert(row.end(), passage_ids.begin(), passage_ids.end());
         row.push_back(xlmr_eos);
     }
-    return pad_xlmr(encoded, false);
+    return pad_xlmr(encoded, false, max_tokens == xlmr_max_tokens ? 0 : max_tokens);
 }
 
 } // namespace planb::llm::detail

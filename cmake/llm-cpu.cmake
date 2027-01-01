@@ -4,8 +4,12 @@ set(PLANB_LLM_SENTENCEPIECE_ARCHIVE "" CACHE FILEPATH "Local sentencepiece-0.2.1
 set(PLANB_LLM_E5_INT8_TEST_MODEL "" CACHE PATH "Local pinned multilingual-e5-small INT8 fixture directory")
 set(PLANB_LLM_E5_FP32_TEST_MODEL "" CACHE PATH "Local pinned multilingual-e5-small FP32 fixture directory")
 set(PLANB_LLM_MMARCO_TEST_MODEL "" CACHE PATH "Local pinned mMARCO INT8 reranker fixture directory")
+set(PLANB_LLM_OPENVINO_HEADERS "" CACHE PATH "Local OpenVINO 2026.5.1 C include directory for Windows x64 experiments")
 
 if(NOT PLANB_LLM_ONNXRUNTIME_PACKAGE AND NOT PLANB_LLM_SENTENCEPIECE_ARCHIVE)
+    if(PLANB_LLM_OPENVINO_HEADERS)
+        message(FATAL_ERROR "The experimental backend requires the pinned inference and tokenizer archives")
+    endif()
     if(PLANB_LLM_E5_INT8_TEST_MODEL OR PLANB_LLM_E5_FP32_TEST_MODEL OR PLANB_LLM_MMARCO_TEST_MODEL)
         message(FATAL_ERROR "Real model fixtures require the pinned CPU provider archives")
     endif()
@@ -99,6 +103,15 @@ target_include_directories(planb-llm SYSTEM PRIVATE "${ort_root}/build/native/in
 target_include_directories(planb-llm PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(planb-llm PRIVATE PLANB_LLM_ONNX_CPU)
 target_link_libraries(planb-llm PRIVATE sentencepiece-static ${CMAKE_DL_LIBS})
+if(PLANB_LLM_OPENVINO_HEADERS)
+    if(NOT WIN32 OR NOT ort_arch STREQUAL "x64" OR
+        NOT EXISTS "${PLANB_LLM_OPENVINO_HEADERS}/openvino/c/ov_core.h")
+        message(FATAL_ERROR "Supply the OpenVINO 2026.5.1 C include directory for a Windows x64 build")
+    endif()
+    target_sources(planb-llm PRIVATE src/openvino_session.cpp)
+    target_include_directories(planb-llm SYSTEM PRIVATE "${PLANB_LLM_OPENVINO_HEADERS}")
+    target_compile_definitions(planb-llm PRIVATE PLANB_LLM_OPENVINO)
+endif()
 
 install(TARGETS sentencepiece-static EXPORT PlanBLLMTargets)
 install(FILES "${ort_runtime}" "${ort_shared_runtime}" DESTINATION "${ort_install_dir}")

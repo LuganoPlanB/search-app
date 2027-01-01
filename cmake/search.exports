@@ -32,6 +32,7 @@
         planb_search_hybrid_event_get;
         planb_search_hybrid_event_release;
         planb_search_semantic_open;
+        planb_search_semantic_selection;
         planb_search_semantic_release;
         planb_search_semantic_purge;
         planb_search_semantic_purge_directory;

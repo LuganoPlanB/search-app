@@ -46,6 +46,7 @@ struct EmbeddingInput {
 /* Obtain the manifest for explicit acquisition or import through models.hpp. */
 [[nodiscard]] const ModelManifest& embedding_manifest(planb_llm_embedding_variant variant);
 [[nodiscard]] const ModelManifest& reranking_manifest();
+[[nodiscard]] const ModelManifest& experimental_reranking_manifest();
 
 class Embedder {
 public:

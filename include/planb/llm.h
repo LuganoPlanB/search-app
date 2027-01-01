@@ -32,7 +32,8 @@ enum {
 typedef int32_t planb_llm_embedding_variant;
 enum {
     PLANB_LLM_E5_INT8 = 0,
-    PLANB_LLM_E5_FP32 = 1
+    PLANB_LLM_E5_FP32 = 1,
+    PLANB_LLM_E5_FP16 = 2
 };
 
 typedef int32_t planb_llm_text_role;
@@ -66,7 +67,9 @@ enum {
     PLANB_LLM_CPU = 0,
     PLANB_LLM_ONNX_HARDWARE = 1,
     PLANB_LLM_ONNX_FORCE_NPU,
-    PLANB_LLM_ONNX_FORCE_GPU
+    PLANB_LLM_ONNX_FORCE_GPU,
+    PLANB_LLM_OPENVINO_NPU,
+    PLANB_LLM_OPENVINO_GPU
 };
 
 typedef int32_t planb_llm_device;
@@ -113,7 +116,11 @@ typedef struct planb_llm_installed_provider {
 /* Initialize size to sizeof(planb_llm_session_options). Forced ONNX modes are
    for diagnostics and require a matching device without any CPU fallback.
    CPU ignores the installed provider list. Hardware accepts up to eight entries and a setup
-   timeout up to 60000 ms (zero uses the SDK default). */
+   timeout up to 60000 ms (zero uses the SDK default). Experimental direct
+   OpenVINO modes require the pinned openvino_c.dll and E5 FP16 or the float
+   mMARCO reranker. They take no EP entries or ORT setup timeout and never
+   fall back. The SDK checks cancellation around synchronous device setup
+   and between inference requests. */
 typedef struct planb_llm_session_options {
     size_t size;
     planb_llm_mode mode;
@@ -124,8 +131,10 @@ typedef struct planb_llm_session_options {
 
 /* Selection describes the admitted graph. last_hardware_placement records
    the last observed hardware attempt, including a rejected mixed placement.
-   run_succeeded is set after a successful ONNX Run on the selected session.
-   Device identifiers are ORT's reported vendor and device IDs. */
+   run_succeeded is set after a successful inference on the selected session.
+   Device identifiers are ORT's reported vendor and device IDs. Direct
+   OpenVINO reports zero for unavailable IDs and unknown operator placement.
+   Its device is confirmed by the compiled model's execution-device property. */
 typedef struct planb_llm_selection {
     planb_llm_mode requested;
     planb_llm_device device;

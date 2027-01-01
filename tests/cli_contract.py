@@ -127,6 +127,14 @@ def absent_providers(fixture):
     device, error = fixture.run("devices", "--device", "onnx")
     assert not error and device["requested"] == "onnx" and device["embedding"] is None, (device, error)
     assert device["interpretation"] == {"device": "cpu", "format": "gguf", "opened": False}
+    assert health["auto_device"] == "cpu" and health["onnx_preference"] == ["npu", "gpu", "cpu"]
+    assert health["experimental_models"] == {"embedding": ["e5-fp16"], "reranking": ["mmarco-float"]}
+    manual, error = fixture.run("devices", "--device", "openvino-npu", "--embedding", "e5-fp16",
+                                expected_status=3)
+    assert manual["status"] == "provider_unavailable" and b"openvino-runtime" in error, (manual, error)
+    conflicting, error = fixture.run("devices", "--device", "cpu", "--reranker", "mmarco-float",
+                                     expected_status=2)
+    assert conflicting["status"] == "invalid_argument" and b"experimental" in error, (conflicting, error)
     missing, error = fixture.run(
         "devices", "--device", "onnx", "--embedding", "auto", expected_status=3,
     )

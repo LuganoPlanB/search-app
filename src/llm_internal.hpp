@@ -41,6 +41,10 @@ inline std::stop_token stop_token(const planb_llm_cancel* cancel) noexcept {
     return cancel ? cancel->source.get_token() : std::stop_token{};
 }
 
+inline bool direct_openvino(const planb_llm_session_options* options) noexcept {
+    return options && (options->mode == PLANB_LLM_OPENVINO_NPU || options->mode == PLANB_LLM_OPENVINO_GPU);
+}
+
 inline bool valid_session_options(const planb_llm_session_options* options) noexcept {
     if (!options)
         return true;
@@ -48,6 +52,8 @@ inline bool valid_session_options(const planb_llm_session_options* options) noex
         return false;
     if (options->mode == PLANB_LLM_CPU)
         return true;
+    if (direct_openvino(options))
+        return options->installed_provider_count == 0 && options->setup_timeout_ms == 0;
     if ((options->mode != PLANB_LLM_ONNX_HARDWARE && options->mode != PLANB_LLM_ONNX_FORCE_NPU &&
          options->mode != PLANB_LLM_ONNX_FORCE_GPU) || options->setup_timeout_ms > 60000 ||
         options->installed_provider_count > 8 ||

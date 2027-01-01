@@ -32,8 +32,8 @@ std::vector<int64_t> XlmRTokenizer::encode(std::string_view text, size_t limit) 
     return result;
 }
 
-TokenBatch pad_xlmr(std::span<const std::vector<int64_t>> encoded, bool token_types) {
-    size_t width = 0;
+TokenBatch pad_xlmr(std::span<const std::vector<int64_t>> encoded, bool token_types, size_t minimum_width) {
+    size_t width = minimum_width;
     for (const auto& row : encoded)
         width = std::max(width, row.size());
     const auto length = encoded.size() * width;

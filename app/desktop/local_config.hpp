@@ -8,9 +8,11 @@
 #include <string>
 #include <string_view>
 
+#include <planb/llm.h>
+
 namespace planb::app::desktop {
 
-enum class ModelChoice { off, automatic, pinned, tiny };
+enum class ModelChoice { off, automatic, pinned, alternative, tiny = alternative };
 
 struct QualifiedArtifact {
     std::string path;
@@ -33,7 +35,15 @@ struct LocalSettings {
     std::array<QualifiedArtifact, 2> providers;
     QualifiedArtifact transcribe;
     std::string transcribe_version;
+    bool experimental_gpu = false;
+    std::string openvino_runtime;
+    std::string experimental_embedding_directory;
+    std::string experimental_reranker_directory;
 };
+
+inline planb_llm_mode experimental_mode(const LocalSettings& values) noexcept {
+    return values.experimental_gpu ? PLANB_LLM_OPENVINO_GPU : PLANB_LLM_OPENVINO_NPU;
+}
 
 LocalSettings read_settings(const std::filesystem::path& private_base);
 void write_settings(const std::filesystem::path& private_base, const LocalSettings& values);

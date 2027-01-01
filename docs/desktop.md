@@ -39,14 +39,18 @@ pinned model for that feature. Explicit model files and directories must be
 publisher artifacts already available locally. A blank model path uses the
 SDK's verified registry and hub cache. The app makes no model downloads.
 
-Provide a local Recoll bundle for document indexing and a pinned local ONNX
-Runtime for E5 INT8 embedding and mMARCO INT8 reranking. Qualified hardware
-providers need the installed DLL's byte count and hash from their trusted
-manifest. The SDK tries qualified NPU providers before GPU. The settings rows
-report whether the model is missing, ready, or has run, and show a confirmed
-device only after a successful operation. The installed semantic index uses
-CPU ONNX. The joint search lane needs both E5 and mMARCO. Filename searches
-remain available while optional providers, caches or indexes are being checked.
+Provide a local Recoll bundle for document indexing and the pinned local ONNX
+Runtime for E5 INT8 embedding and mMARCO INT8 reranking. Auto uses the CPU
+for these two models in either device mode. In **Hardware accelerated (ONNX)**,
+choose **OpenVINO NPU** or **OpenVINO GPU**, then select **E5 FP16
+(experimental)** or **mMARCO float (experimental)** for the feature to try.
+Supply the matching publisher directories and pinned OpenVINO library
+under **Local paths and providers**. These profiles require the optional
+Windows x64 SDK build, and the CPU, NPU and GPU embedding stores are
+independent. The settings rows distinguish a compiled session from a
+completed run and report failures for the selected profile.
+Joint search uses both E5 and mMARCO. The filename snapshot remains
+searchable while optional providers and indexes are being prepared.
 
 Transcription is off by default. Choose a Whisper pack and provide a trusted
 local Transcribe CLI path, release version, byte count and SHA-256. Deliberately

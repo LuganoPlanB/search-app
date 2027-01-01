@@ -1,4 +1,5 @@
 #include "local_config.hpp"
+#include "../neural_profiles.hpp"
 #include "../source_file.hpp"
 
 #include <SDL3/SDL.h>
@@ -98,7 +99,8 @@ std::optional<uint64_t> artifact_size(const QualifiedArtifact& artifact) {
 
 std::string validate_settings(const LocalSettings& values) {
     for (const auto* path : {&values.recoll_bundle, &values.runtime, &values.embedding_directory,
-            &values.reranker_directory, &values.filter_model, &values.speech_model})
+            &values.reranker_directory, &values.filter_model, &values.speech_model,
+            &values.openvino_runtime, &values.experimental_embedding_directory, &values.experimental_reranker_directory})
         if (!local_value(*path))
             return "Use an absolute local path for each configured input.";
     for (const auto& artifact : values.providers)
@@ -124,10 +126,13 @@ LocalSettings read_settings(const fs::path& private_base) {
     std::array<int, 4> picks{};
     LocalSettings values;
     if (!(file >> version >> values.hardware >> picks[0] >> picks[1] >> picks[2] >> picks[3]) ||
-        version != "planb-settings-1" || !settings_fields(file, values))
+        (version != "planb-settings-1" && version != "planb-settings-2") || !settings_fields(file, values))
         throw std::runtime_error("Saved settings could not be read.");
+    if (version == "planb-settings-2" && !(file >> values.experimental_gpu >> std::quoted(values.openvino_runtime)
+            >> std::quoted(values.experimental_embedding_directory) >> std::quoted(values.experimental_reranker_directory)))
+        throw std::runtime_error("Saved accelerator settings could not be read.");
     for (size_t i = 0; i < picks.size(); ++i)
-        if (picks[i] < 0 || picks[i] > (i == 3 ? 3 : 2))
+        if (picks[i] < 0 || picks[i] > (i != 2 && (version == "planb-settings-2" || i == 3) ? 3 : 2))
             throw std::runtime_error("Saved settings contain an unknown model option.");
     values.embedding = static_cast<ModelChoice>(picks[0]);
     values.reranking = static_cast<ModelChoice>(picks[1]);
@@ -151,10 +156,13 @@ void write_settings(const fs::path& private_base, const LocalSettings& values) {
     const auto pending = stage / "settings-v1.txt";
     try {
         std::ofstream file(pending, std::ios::binary);
-        file << "planb-settings-1\n" << values.hardware << ' ' << static_cast<int>(values.embedding) << ' '
+        file << "planb-settings-2\n" << values.hardware << ' ' << static_cast<int>(values.embedding) << ' '
             << static_cast<int>(values.reranking) << ' ' << static_cast<int>(values.filters) << ' '
             << static_cast<int>(values.speech) << '\n';
         const auto written = settings_fields(file, values);
+        file << values.experimental_gpu << '\n' << std::quoted(values.openvino_runtime) << '\n'
+             << std::quoted(values.experimental_embedding_directory) << '\n'
+             << std::quoted(values.experimental_reranker_directory) << '\n';
         file.close();
         if (!written || !file || linked(target))
             throw std::runtime_error("The private settings file could not be saved.");
@@ -209,7 +217,8 @@ fs::path private_scope(const fs::path& base, const fs::path& root) {
     const std::string stored((std::istreambuf_iterator<char>(marker)), std::istreambuf_iterator<char>());
     if (stored != root_text)
         throw std::runtime_error("The private index belongs to a different folder.");
-    for (const auto* component : {"recoll", "semantic", "transcripts"})
+    for (const auto* component : {"recoll", "semantic", "transcripts", semantic_store(PLANB_LLM_OPENVINO_NPU),
+                                  semantic_store(PLANB_LLM_OPENVINO_GPU)})
         if (linked(scope / component))
             throw std::runtime_error("A private index store is linked elsewhere.");
     return scope;

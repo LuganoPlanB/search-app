@@ -313,6 +313,7 @@ void WorkspaceSearch::run(std::stop_token stop) {
                 };
                 SetupResult result{request, scope, scan, {}, std::make_unique<Providers>()};
                 result.report.requested_hardware = settings.hardware;
+                result.report.requested_experimental_gpu = settings.experimental_gpu;
                 try {
                     result.providers->refresh(settings, base, folder, snapshot.get(), cancelled);
                     result.report = result.providers->report();
