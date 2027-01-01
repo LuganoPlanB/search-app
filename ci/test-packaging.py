@@ -48,7 +48,7 @@ class Packaging(unittest.TestCase):
             exe = Path(work, "planb-search-app-windows-x64-setup.exe")
             exe.write_bytes(b"synthetic release fixture")
             files = render("1.2.3", exe)
-            for suffix, kind in [("", "version"), (".locale.en-US", "defaultlocale"), (".installer", "installer")]:
+            for suffix, kind in [("", "version"), (".locale.en-US", "defaultLocale"), (".installer", "installer")]:
                 first = files[f"LuganoPlanB.PlanBSearch{suffix}.yaml"].splitlines()[0]
                 self.assertEqual(first, f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.10.0.schema.json")
             manifest = files["LuganoPlanB.PlanBSearch.installer.yaml"]

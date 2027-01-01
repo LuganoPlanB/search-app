@@ -37,7 +37,7 @@ def render(version, installer):
 ManifestType: version
 ManifestVersion: 1.10.0
 """,
-        f"{IDENTITY}.locale.en-US.yaml": header("defaultlocale") + """PackageLocale: en-US
+        f"{IDENTITY}.locale.en-US.yaml": header("defaultLocale") + """PackageLocale: en-US
 Publisher: Plan B foundation
 PackageName: PlanB Search
 License: GPL-3.0-or-later
