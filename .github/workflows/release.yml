@@ -5,6 +5,11 @@ name: Release build
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - '**/*.rst'
+      - '**/*.org'
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,21 +28,37 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          range=HEAD
+          if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            range="$BEFORE..HEAD"
+          fi
+          paths=(':(exclude)docs/**' ':(exclude)*.md' ':(exclude)*.rst' ':(exclude)*.org')
+          git log --format=%s "$range" -- "${paths[@]}" > "$RUNNER_TEMP/subjects"
+          git log --format=%b "$range" -- "${paths[@]}" > "$RUNNER_TEMP/bodies"
+          if grep -Ei '^(feat|feature|fix|bugfix|perf|refactor|tests?)(\([^)]+\))?!?: |^[a-z-]+(\([^)]+\))?!: ' "$RUNNER_TEMP/subjects" >/dev/null ||
+             grep -E '^BREAKING[ -]CHANGE: ' "$RUNNER_TEMP/bodies" >/dev/null; then
+            echo "bump=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: first
+        if: steps.changes.outputs.bump == 'true'
         run: |
           if ! git tag --merged HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "number=0.1.0" >> "$GITHUB_OUTPUT"
           fi
       - id: semver
-        if: steps.first.outputs.number == ''
+        if: steps.changes.outputs.bump == 'true' && steps.first.outputs.number == ''
         uses: ietf-tools/semver-action@46feaa27e7375da0e3d602721e9fb9573598b880
         with:
           token: ${{ github.token }}
           branch: ${{ github.sha }}
           tagFilter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
           skipInvalidTags: true
-          noNewCommitBehavior: current
-          noVersionBumpBehavior: patch
+          noNewCommitBehavior: silent
+          noVersionBumpBehavior: silent
 
   build:
     needs: version

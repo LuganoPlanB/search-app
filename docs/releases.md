@@ -10,11 +10,17 @@ Actions to repeat either profile. Models stay in the runner workspace.
 
 ## Releases
 
-Every push to main, including a merged pull request, starts **Release build**.
+Pushes and merges to main start **Release build** unless they only touch
+`docs/` (including the website) or Markdown, reStructuredText and Org files.
+Only pushes with a version bump build packages. The check looks at the
+new commits touching other files in the push, including commits brought in by a merge. It
+recognizes breaking changes, features and patch types (`fix`, `bugfix`,
+`perf`, `refactor`, `test`, `tests`). A docs-only or `ci:` push skips
+packaging even before the first release.
 Download the verified packages, sources and SHA256SUMS from the run's
 `planb-search-release` artifact. The first version is v0.1.0.
 Subsequent versions come from `ietf-tools/semver-action` and conventional
-commits since the last version tag, with a patch bump as the fallback.
+commits since the last version tag.
 Successive builds can share a version until a tag is published.
 
 Run **Release build** manually on main to also create a GitHub release
