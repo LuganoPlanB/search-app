@@ -209,6 +209,29 @@ auto own(T* value, Free release) {
     return std::unique_ptr<T, Free>(value, release);
 }
 
+void append_operator_profile(std::ostream& json, const Api& api, ov_infer_request_t* request) {
+    const auto get_profile = load<decltype(&::ov_infer_request_get_profiling_info)>(
+        api.dll, "ov_infer_request_get_profiling_info");
+    const auto free_profile = load<decltype(&::ov_profiling_info_list_free)>(
+        api.dll, "ov_profiling_info_list_free");
+    ov_profiling_info_list_t profile{};
+    const auto status = get_profile(request, &profile);
+    const auto owned = own(&profile, free_profile);
+    json << ",\"operator_profile\":{\"status\":" << int(status) << ",\"entries\":[";
+    if (status == OK) {
+        const auto text = [](const char* value) { return value ? value : ""; };
+        for (size_t i = 0; i < profile.size; ++i) {
+            const auto& op = profile.profiling_infos[i];
+            json << (i ? "," : "") << "{\"name\":" << quote(text(op.node_name))
+                 << ",\"type\":" << quote(text(op.node_type))
+                 << ",\"implementation\":" << quote(text(op.exec_type))
+                 << ",\"status\":" << int(op.status)
+                 << ",\"real_us\":" << op.real_time << ",\"cpu_us\":" << op.cpu_time << '}';
+        }
+    }
+    json << "]}";
+}
+
 float half(uint16_t bits) {
     const auto exponent = (bits >> 10) & 31;
     const auto mantissa = bits & 1023;
@@ -501,6 +524,7 @@ int wmain(int argc, wchar_t** argv) {
         api.check(api.ov_core_read_model_unicode(core.get(), model_path.c_str(), onnx ? L"" : bin.c_str(), &raw_model),
                   "Read model");
         const auto model = own(raw_model, api.ov_model_free);
+        const auto model_read_ms = elapsed_ms(setup);
         std::array<int64_t, 2> dims{1, seq};
         bool reshaped = false;
         const auto inputs = prepare_inputs(api, model.get(), dims, reshaped);
@@ -508,11 +532,20 @@ int wmain(int argc, wchar_t** argv) {
 
         stage = "session";
         ov_compiled_model_t* raw_session = nullptr;
-        const std::array<ov_property_t, 3> properties{{
-            {"CACHE_DIR", ""}, {"NPU_COMPILER_TYPE", "DRIVER"}, {"NPU_BYPASS_UMD_CACHING", "YES"}
-        }};
-        api.check(api.ov_core_compile_model_props(core.get(), model.get(), device, target == "npu" ? properties.size() : 1,
+        wchar_t profile_mode[2]{};
+        const bool profiling = GetEnvironmentVariableW(L"PLANB_OV_PROFILE", profile_mode, 2) == 1
+                               && profile_mode[0] == L'1';
+        std::vector<ov_property_t> properties{{"CACHE_DIR", ""}};
+        if (target == "npu") {
+            properties.push_back({"NPU_COMPILER_TYPE", "DRIVER"});
+            properties.push_back({"NPU_BYPASS_UMD_CACHING", "YES"});
+        }
+        if (profiling)
+            properties.push_back({"PERF_COUNT", "YES"});
+        const auto compile_started = Clock::now();
+        api.check(api.ov_core_compile_model_props(core.get(), model.get(), device, properties.size(),
                                                 properties.data(), &raw_session), "Open explicit device session");
+        const auto compile_ms = elapsed_ms(compile_started);
         const auto session = own(raw_session, api.ov_compiled_model_free);
         const auto setup_ms = elapsed_ms(setup);
         char* execution_devices = nullptr;
@@ -608,6 +641,9 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<float> first_values, values;
         size_t passes = 0, first_pass_count = 0;
         double first_pass_ms = 0;
+        LARGE_INTEGER counter_frequency{}, measured_qpc_start{}, measured_qpc_end{};
+        const bool qpc_started = QueryPerformanceFrequency(&counter_frequency) &&
+                                 QueryPerformanceCounter(&measured_qpc_start);
         const auto measure_start = Clock::now();
         double measured_ms = 0;
         do {
@@ -638,6 +674,7 @@ int wmain(int argc, wchar_t** argv) {
                 require(pass_count == first_pass_count, "Fixture count changed");
             }
         } while (measured_ms < minimum * 1000.0);
+        const bool qpc_available = qpc_started && QueryPerformanceCounter(&measured_qpc_end);
 
         stage = "drift";
         infer(first);
@@ -660,10 +697,14 @@ int wmain(int argc, wchar_t** argv) {
              << ",\"device_requested\":" << quote(device) << ",\"execution_devices\":" << quote(execution_devices)
              << ",\"device_verified\":true,\"graph_placement\":\"unverified\",\"sequence\":" << seq
              << ",\"reshaped\":" << (reshaped ? "true" : "false") << ",\"setup_ms\":" << setup_ms
+             << ",\"model_read_ms\":" << model_read_ms << ",\"compile_ms\":" << compile_ms
              << ",\"first_inference_ms\":" << cold_ms << ",\"warmup_count\":" << warmup
              << ",\"warmup_ms\":" << warm_ms << ",\"first_pass_ms\":" << first_pass_ms
-             << ",\"measured_ms\":" << measured_ms << ",\"measured_inferences\":" << completed
-             << ",\"p50_ms\":" << percentile(samples, 50) << ",\"p95_ms\":" << percentile(samples, 95)
+             << ",\"measured_ms\":" << measured_ms << ",\"measured_inferences\":" << completed;
+        if (qpc_available)
+            json << ",\"measurement_qpc\":{\"frequency\":" << counter_frequency.QuadPart
+                 << ",\"start\":" << measured_qpc_start.QuadPart << ",\"end\":" << measured_qpc_end.QuadPart << '}';
+        json << ",\"p50_ms\":" << percentile(samples, 50) << ",\"p95_ms\":" << percentile(samples, 95)
              << ",\"throughput_per_second\":" << (1000.0 * completed / measured_ms)
              << ",\"passes\":" << passes << ",\"repeat_passes\":" << passes - 1
              << ",\"fixture_count\":" << first_pass_count << ",\"floats_per_fixture\":" << values.size()
@@ -687,7 +728,10 @@ int wmain(int argc, wchar_t** argv) {
                 json << (axis ? "," : "") << item.shape[axis];
             json << "],\"reduction\":" << quote(item.reduction) << ",\"floats\":" << item.width << '}';
         }
-        json << "]}\n";
+        json << ']';
+        if (profiling)
+            append_operator_profile(json, api, request.get());
+        json << "}\n";
         const auto line = json.str();
         require(std::fwrite(line.data(), 1, line.size(), reply.get()) == line.size() &&
                 std::fflush(reply.get()) == 0, "Unable to write the probe JSON");
