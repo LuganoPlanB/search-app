@@ -47,7 +47,11 @@ class Packaging(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             exe = Path(work, "planb-search-app-windows-x64-setup.exe")
             exe.write_bytes(b"synthetic release fixture")
-            manifest = render("1.2.3", exe)["LuganoPlanB.PlanBSearch.installer.yaml"]
+            files = render("1.2.3", exe)
+            for suffix, kind in [("", "version"), (".locale.en-US", "defaultlocale"), (".installer", "installer")]:
+                first = files[f"LuganoPlanB.PlanBSearch{suffix}.yaml"].splitlines()[0]
+                self.assertEqual(first, f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.10.0.schema.json")
+            manifest = files["LuganoPlanB.PlanBSearch.installer.yaml"]
             self.assertIn(f"OutputBaseFilename={exe.stem}\n", config)
             self.assertIn(f"/download/v1.2.3/{exe.name}", manifest)
             self.assertIn(hashlib.sha256(exe.read_bytes()).hexdigest().upper(), manifest)

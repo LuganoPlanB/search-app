@@ -18,7 +18,9 @@ def render(version, installer):
         raise ValueError("Invalid release version")
     digest = hashlib.sha256(installer.read_bytes()).hexdigest().upper()
     url = f"https://github.com/LuganoPlanB/search-sdk/releases/download/v{version}/{installer.name}"
-    header = f"PackageIdentifier: {IDENTITY}\nPackageVersion: '{version}'\n"
+    def header(kind):
+        schema = f"https://aka.ms/winget-manifest.{kind}.1.10.0.schema.json"
+        return f"# yaml-language-server: $schema={schema}\n\nPackageIdentifier: {IDENTITY}\nPackageVersion: '{version}'\n"
     entries = ""
     for scope, switch in [("user", "/CURRENTUSER"), ("machine", "/ALLUSERS")]:
         entries += f"""  - Architecture: x64
@@ -31,11 +33,11 @@ def render(version, installer):
     InstallerSha256: {digest}
 """
     return {
-        f"{IDENTITY}.yaml": header + """DefaultLocale: en-US
+        f"{IDENTITY}.yaml": header("version") + """DefaultLocale: en-US
 ManifestType: version
 ManifestVersion: 1.10.0
 """,
-        f"{IDENTITY}.locale.en-US.yaml": header + """PackageLocale: en-US
+        f"{IDENTITY}.locale.en-US.yaml": header("defaultlocale") + """PackageLocale: en-US
 Publisher: Plan B foundation
 PackageName: PlanB Search
 License: GPL-3.0-or-later
@@ -43,7 +45,7 @@ ShortDescription: Search local files and documents with optional on-device infer
 ManifestType: defaultLocale
 ManifestVersion: 1.10.0
 """,
-        f"{IDENTITY}.installer.yaml": header + f"""InstallerType: inno
+        f"{IDENTITY}.installer.yaml": header("installer") + f"""InstallerType: inno
 InstallModes:
   - interactive
   - silent
