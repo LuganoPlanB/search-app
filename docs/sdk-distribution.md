@@ -14,11 +14,10 @@ for their payloads. External optional packs carry independent inventories.
 
 Keep the license and notice files at their installed locations under
 `share/planb-search` and `share/planb-llm` when conveying the SDK.
-The SDK repository currently contains no first-party license grant. The
-SDK and examples are local evaluation deliverables until the rights holder
-provides a license and confirms that the intended distribution terms are
-compatible with the dependencies. The inventory records first-party
-licensing as `NOASSERTION`.
+PlanB Search, including its SDK, app and examples, is licensed under
+GPL-3.0-or-later. Copyright (C) 2026-2027 Denis Roio, Plan B foundation.
+See the installed LICENSE and NOTICE under `share/planb-search`.
+Third-party works keep their own terms.
 
 If conveying a covered work by network download under GPLv3 §6(d), offer
 equivalent access to its machine-readable Corresponding Source through the

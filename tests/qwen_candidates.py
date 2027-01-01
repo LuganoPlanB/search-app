@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Export and check fixed-shape Qwen candidates using only pinned local files."""
 
 import argparse

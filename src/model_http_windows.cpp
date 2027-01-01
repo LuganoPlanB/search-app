@@ -1,3 +1,6 @@
+// Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "model_install_internal.hpp"
 
 #define WIN32_LEAN_AND_MEAN

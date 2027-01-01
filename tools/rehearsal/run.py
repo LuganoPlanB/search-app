@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Run qualification journeys against a staged kit under a private standard Windows account."""
 
 import argparse

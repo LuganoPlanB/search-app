@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Pair one workload with DXCore in the same outer qualification job."""
 
 import argparse

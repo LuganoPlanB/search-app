@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Generate fixed-width token fixtures from v2/v3 and a separate synthetic load."""
 
 import argparse

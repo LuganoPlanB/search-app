@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Assemble private Windows x64 candidates from r4 and the corrected app executable."""
 
 import argparse
@@ -105,7 +108,7 @@ def app_sbom(sdk, lock):
     relationships = document["relationships"]
     relationships[0]["relatedSpdxElement"] = "SPDXRef-App"
     components = (
-        ("App", "planb-search-app", "0.1.0", "NOASSERTION", None),
+        ("App", "planb-search-app", "0.1.0", "GPL-3.0-or-later", None),
         *DESKTOP_COMPONENTS,
     )
     for identifier, name, version, license_id, relationship in components:
@@ -117,6 +120,7 @@ def app_sbom(sdk, lock):
             "copyrightText": "NOASSERTION",
         })
         if identifier == "App":
+            document["packages"][-1]["copyrightText"] = "Copyright (C) 2026-2027 Denis Roio, Plan B foundation"
             document["packages"][-1]["sourceInfo"] = (
                 f"Windows x64 Release cross-linked with {TOOLCHAIN} clang++ "
                 f"-static -U__SIZEOF_INT128__. Executable SHA-256 {APP_EXE_SHA256}."

@@ -1,3 +1,6 @@
+// Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include <planb/predicates.h>
 #include <planb/search.hpp>
 #include <planb/semantic.h>

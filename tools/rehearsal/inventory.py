@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Read the Windows rehearsal inventory with standard-user system APIs."""
 
 import argparse

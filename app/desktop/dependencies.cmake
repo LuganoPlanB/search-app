@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Pinned build integration follows local-ai-transcribe/cmake/Desktop.cmake.
 # See docs/desktop.md for provenance and offline build inputs.
 enable_language(C)

@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # CPack runs this after staging the install tree and before creating the ZIP.
 set(root "${CPACK_TEMPORARY_DIRECTORY}")
 set(lock "manifest.lock")

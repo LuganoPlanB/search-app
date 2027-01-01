@@ -1,5 +1,9 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 cmake_minimum_required(VERSION 3.25)
-project(PlanBSearch VERSION 0.1.0 DESCRIPTION "PlanB Search SDK" LANGUAGES C CXX)
+include(cmake/version.cmake)
+project(PlanBSearch VERSION ${PLANB_VERSION} DESCRIPTION "PlanB Search SDK" LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -11,6 +15,7 @@ set(PLANB_SEARCH_JOINT_QUALIFIED ON)
 if(WIN32 AND PLANB_BUILD_SEARCH)
     set(PLANB_RECOLL_BUNDLE_ZIP "" CACHE FILEPATH "Pinned Plan A ZIP for native Recoll tests")
 endif()
+install(FILES LICENSE NOTICE DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
 include(cmake/llm.cmake)
 if(PLANB_BUILD_SEARCH)
     include(cmake/ffssw.cmake)
@@ -51,7 +56,13 @@ endif()
 if(FFSSW_ENABLE_REGEX)
     list(APPEND search_definitions PLANB_SEARCH_ENABLE_REGEX)
 endif()
-add_library(planb-search SHARED ${search_sources})
+if(PLANB_LINUX_STATIC)
+    add_library(planb-search STATIC ${search_sources})
+    set_property(TARGET ffssw PROPERTY INTERFACE_INCLUDE_DIRECTORIES
+        "$<BUILD_INTERFACE:${PLANB_FFSSW_SOURCE}/include>")
+else()
+    add_library(planb-search SHARED ${search_sources})
+endif()
 add_library(PlanB::Search ALIAS planb-search)
 target_compile_features(planb-search PRIVATE cxx_std_20)
 target_compile_definitions(planb-search PRIVATE ${search_definitions})
@@ -80,8 +91,7 @@ endif()
 
 set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/PlanBSearch")
 install(TARGETS planb-search EXPORT PlanBSearchTargets)
-install(TARGETS ffssw RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(TARGETS ffssw EXPORT PlanBSearchTargets)
 install(FILES include/planb/search.h include/planb/search.hpp include/planb/semantic.h
     include/planb/predicates.h include/planb/media.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/planb)

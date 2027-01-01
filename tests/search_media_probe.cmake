@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 file(MAKE_DIRECTORY "${scratch}")
 get_filename_component(extension "${fixture}" EXT)
 file(SHA256 "${fixture}" digest)

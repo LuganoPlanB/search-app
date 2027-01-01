@@ -1,3 +1,6 @@
+// Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "media.hpp"
 
 #include "content.hpp"
@@ -15,6 +18,10 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
+#ifndef __GLIBC__
+#include <linux/close_range.h>
+#include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -281,7 +288,9 @@ planb_search_status run_process(const fs::path& executable,
         posix_spawn_file_actions_addopen(&spawn.actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) ||
         posix_spawn_file_actions_adddup2(&spawn.actions, writer.fd, STDOUT_FILENO) ||
         posix_spawn_file_actions_adddup2(&spawn.actions, writer.fd, STDERR_FILENO) ||
+#ifdef __GLIBC__
         posix_spawn_file_actions_addclosefrom_np(&spawn.actions, STDERR_FILENO + 1) ||
+#endif
         posix_spawn_file_actions_addchdir_np(&spawn.actions, directory.c_str()) ||
         posix_spawnattr_setflags(&attributes.attributes,
                                 POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK) ||
@@ -299,8 +308,23 @@ planb_search_status run_process(const fs::path& executable,
     char* environment[]{offline, transformers, nullptr};
     Child child;
     pid_t pid;
-    if (posix_spawn(&pid, executable.c_str(), &spawn.actions, &attributes.attributes,
-                    argv.data(), environment))
+    const auto launch = [&] {
+        return posix_spawn(&pid, executable.c_str(), &spawn.actions, &attributes.attributes,
+                           argv.data(), environment);
+    };
+#ifdef __GLIBC__
+    const int error = launch();
+#else
+    // musl lacks addclosefrom_np. A short-lived thread marks its private
+    // descriptor table close-on-exec without touching other SDK users.
+    int error = -1;
+    std::thread launcher([&] {
+        if (syscall(SYS_close_range, 3u, ~0u, CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC) == 0)
+            error = launch();
+    });
+    launcher.join();
+#endif
+    if (error)
         return process_error();
     child.pid = pid;
     close(writer.fd);

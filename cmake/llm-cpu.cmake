@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 set(ort_version 1.32.0)
 set(PLANB_LLM_ONNXRUNTIME_PACKAGE "" CACHE FILEPATH "Local Microsoft.ML.OnnxRuntime ${ort_version} NuGet package")
 set(PLANB_LLM_SENTENCEPIECE_ARCHIVE "" CACHE FILEPATH "Local sentencepiece-0.2.1.tar.gz from PyPI")

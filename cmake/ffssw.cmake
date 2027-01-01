@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 set(PLANB_FFSSW_REVISION ce215845d1460da46f3935518f2fac97bb2a5c25)
 set(PLANB_FFSSW_SHA256 7a492dcea40786c0e3a4bc1af825eda115eb6de7bc61abb060a97ac3255e0430)
 # The build identifies this backend separately from libffssw's default 0.1.0 build.
@@ -21,9 +24,10 @@ set(vendor_dir "${CMAKE_CURRENT_BINARY_DIR}/vendor/${PLANB_FFSSW_REVISION}")
 set(PLANB_FFSSW_SOURCE "${vendor_dir}/libffssw")
 file(ARCHIVE_EXTRACT INPUT "${PLANB_FFSSW_ARCHIVE}" DESTINATION "${vendor_dir}")
 
+option(PLANB_LINUX_STATIC "Build static Linux SDK archives for musl" OFF)
 function(planb_build_ffssw)
     set(BUILD_TESTING OFF)
-    set(FFSSW_LINUX_STATIC OFF)
+    set(FFSSW_LINUX_STATIC "${PLANB_LINUX_STATIC}")
     # libffssw sets FFSSW_VERSION as a cache entry before its project() call.
     set(FFSSW_VERSION "${PLANB_FFSSW_VERSION}" CACHE STRING "Pinned backend build version" FORCE)
     add_subdirectory("${PLANB_FFSSW_SOURCE}" "${vendor_dir}/build" EXCLUDE_FROM_ALL)

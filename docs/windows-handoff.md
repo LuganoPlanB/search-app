@@ -42,5 +42,5 @@ check hidden files and system directories in the extracted CLI and desktop
 before and after refreshing an existing profile. See the
 [restart instructions](../../../planb-search-app/tools/rehearsal/resume-windows.md)
 and [retained r4 evidence](../../../.gestalt/evidence/planb-search/L17/reproduction/README.md).
-Public distribution requires first-party rights and fulfillment of the
-applicable dependency terms.
+The project is GPL-3.0-or-later. Supply corresponding source and fulfill
+applicable dependency terms before public distribution.

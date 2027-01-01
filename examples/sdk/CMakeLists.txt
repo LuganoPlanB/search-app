@@ -1,7 +1,10 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 cmake_minimum_required(VERSION 3.25)
 project(PlanBSearchExamples LANGUAGES C CXX)
 include(CTest)
-find_package(PlanBSearch 0.1 CONFIG REQUIRED)
+find_package(PlanBSearch CONFIG REQUIRED)
 
 add_executable(planb_example_c engine.c)
 target_compile_features(planb_example_c PRIVATE c_std_11)
@@ -14,7 +17,7 @@ set_target_properties(planb_example_filters PROPERTIES CXX_EXTENSIONS OFF)
 target_link_libraries(planb_example_filters PRIVATE PlanB::Search)
 option(PLANB_EXAMPLE_BOTPSY "Enable optional BotPsy query proposals" OFF)
 if(PLANB_EXAMPLE_BOTPSY)
-    find_package(PlanBLLM 0.1 CONFIG REQUIRED)
+    find_package(PlanBLLM CONFIG REQUIRED)
     target_compile_definitions(planb_example_filters PRIVATE PLANB_EXAMPLE_BOTPSY)
     target_link_libraries(planb_example_filters PRIVATE PlanB::LLM)
 endif()

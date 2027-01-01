@@ -62,3 +62,18 @@ executable.
 find_package(PlanBSearch 0.1.0 CONFIG REQUIRED)
 target_link_libraries(my_client PRIVATE PlanB::Search)
 ```
+
+## Continuous integration and releases
+
+[Builds and installation](docs/releases.md) describes the PR checks, nightly
+suite, Linux musl packages, Windows Setup, WinGet and MSIX. The repository
+is named `search-sdk`. Its two products are `planb-search-sdk` and
+`planb-search-app`.
+
+## License
+
+Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+
+PlanB Search is free software under the [GNU GPL version 3](LICENSE) or
+any later version (`GPL-3.0-or-later`). See [NOTICE](NOTICE) and the
+[dependency notices](docs/sdk-distribution.md).

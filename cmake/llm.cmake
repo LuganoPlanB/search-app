@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 add_library(planb-llm STATIC src/models.cpp src/model_digest.cpp src/model_install.cpp
     src/llm_embed.cpp src/llm_rerank.cpp)
 add_library(PlanB::LLM ALIAS planb-llm)

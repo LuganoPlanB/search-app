@@ -1,11 +1,15 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 cmake_minimum_required(VERSION 3.25)
-project(PlanBSearchApp VERSION 0.1.0 LANGUAGES CXX)
+include(../cmake/version.cmake)
+project(PlanBSearchApp VERSION ${PLANB_VERSION} LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CTest)
-find_package(PlanBSearch 0.1 CONFIG REQUIRED)
+find_package(PlanBSearch ${PROJECT_VERSION} EXACT CONFIG REQUIRED)
 file(REAL_PATH "${PlanBSearch_DIR}/../../.." sdk_prefix)
-find_package(PlanBLLM 0.1 CONFIG REQUIRED)
+find_package(PlanBLLM ${PROJECT_VERSION} EXACT CONFIG REQUIRED)
 file(REAL_PATH "${PlanBSearch_DIR}/../PlanBLLM" sdk_llm_dir)
 file(REAL_PATH "${PlanBLLM_DIR}" llm_dir)
 if(NOT llm_dir STREQUAL sdk_llm_dir)
@@ -58,7 +62,7 @@ if(WIN32)
             ${PlanBSearch_RUNTIME_DLLS} "$<TARGET_FILE_DIR:planb-search-app>"
         VERBATIM)
     install(FILES ${PlanBSearch_RUNTIME_DLLS} DESTINATION ${CMAKE_INSTALL_BINDIR})
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT PLANB_LINUX_STATIC)
     set_target_properties(planb-search-app PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
     # The search DLL/DSO owns its FFSSW dependency. Keep the SDK SONAME links.
     get_target_property(sdk_configs PlanB::Search IMPORTED_CONFIGURATIONS)
@@ -68,6 +72,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     file(GLOB sdk_dsos "${sdk_lib_dir}/libffssw.so*" "${sdk_lib_dir}/libplanb-search.so*")
     install(FILES ${sdk_dsos} DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
+install(FILES ../LICENSE ../NOTICE DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
 install(TARGETS planb-search-app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../docs/cli.md"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search-app")
@@ -163,4 +168,17 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
             endforeach()
         endforeach()
     endif()
+endif()
+
+if(WIN32 AND PLANB_BUILD_DESKTOP)
+    set(packaging "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/windows")
+    set(stage "${CMAKE_CURRENT_BINARY_DIR}/installer-payload")
+    add_custom_target(win-installer
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${stage}"
+        COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>" --prefix "${stage}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${sdk_prefix}/bin/onnxruntime.dll" "${sdk_prefix}/bin/onnxruntime_providers_shared.dll" "${stage}/bin"
+        COMMAND pwsh -NoProfile -File "${packaging}/build-installer.ps1"
+            -Payload "${stage}" -Output "${CMAKE_CURRENT_BINARY_DIR}/../assets" -Version "${PROJECT_VERSION}"
+        DEPENDS planb-search-app VERBATIM)
 endif()

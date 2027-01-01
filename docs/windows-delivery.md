@@ -219,8 +219,8 @@ separate compiled provider cache with removable provider state.
    used by other clients or Transcribe. Remove a shared model only after
    confirming no remaining consumer needs it.
 
-The archives are authorized for private local evaluation. Publication rights,
-the first-party license and corresponding-source fulfillment remain open.
+The archives are authorized for private local evaluation. The project is
+GPL-3.0-or-later. Review third-party terms and corresponding source before publication.
 Retain installed dependency notices with each candidate. Optional packs,
 models, native test clients and private qualification inputs are supplied
 separately.

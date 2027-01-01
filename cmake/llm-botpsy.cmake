@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 set(PLANB_LLM_LLAMA_ARCHIVE "" CACHE FILEPATH "Local pinned llama.cpp b12169 source archive")
 set(PLANB_LLM_BOTPSY_TEST_MODEL "" CACHE FILEPATH "Local pinned BotPsy Q4_K_M test GGUF")
 

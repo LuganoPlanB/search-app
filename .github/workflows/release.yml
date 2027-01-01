@@ -1,0 +1,80 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: Draft release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      number: ${{ steps.first.outputs.number || steps.semver.outputs.nextStrict }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: first
+        run: |
+          if ! git tag --merged HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "number=0.1.0" >> "$GITHUB_OUTPUT"
+          fi
+      - id: semver
+        if: steps.first.outputs.number == ''
+        uses: ietf-tools/semver-action@46feaa27e7375da0e3d602721e9fb9573598b880
+        with:
+          token: ${{ github.token }}
+          branch: ${{ github.sha }}
+          tagFilter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          skipInvalidTags: true
+          noNewCommitBehavior: silent
+          noVersionBumpBehavior: silent
+
+  build:
+    needs: version
+    if: needs.version.outputs.number != ''
+    uses: ./.github/workflows/checks.yml
+    with:
+      version: ${{ needs.version.outputs.number }}
+
+  draft:
+    needs: [version, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: assets-*
+          merge-multiple: true
+          path: dist
+      - name: Check release payload and include corresponding project sources
+        run: |
+          git archive --prefix=search-sdk/ -o dist/planb-search-source.tar.gz HEAD
+          bash ci/prepare.sh
+          gzip -n -c build/ffssw.tar > dist/libffssw-source.tar.gz
+          python3 -I ci/verify-release.py "$VERSION"
+          (cd dist && sha256sum -- * > SHA256SUMS)
+      - name: Draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "A release for $tag already exists" >&2
+            exit 1
+          fi
+          gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "PlanB Search $tag" \
+            --generate-notes --notes-file docs/release-notes.md

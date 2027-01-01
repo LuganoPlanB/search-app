@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Regenerate mMARCO reference logits from the pinned offline graphs."""
 
 import argparse

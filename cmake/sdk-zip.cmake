@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID)
     set(sdk_arch "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
 else()

@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 file(SHA256 "${fixture}" digest)
 file(SIZE "${fixture}" bytes)
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env "HF_TOKEN=synthetic-secret" "HF_HUB_OFFLINE=0"

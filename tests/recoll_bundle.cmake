@@ -1,3 +1,6 @@
+# Copyright (C) 2026-2027 Denis Roio, Plan B foundation
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 file(SHA256 "${bundle_zip}" observed)
 if(NOT observed STREQUAL "bf72550f2d552ef538508a73e94d048b43b823ffa6d0e418017fe772fd7d24e7")
     message(FATAL_ERROR "Unexpected Plan A x64 archive SHA-256: ${observed}")
