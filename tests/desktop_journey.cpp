@@ -1,5 +1,6 @@
 #include "../app/desktop/application.hpp"
 #include "../app/desktop/providers.hpp"
+#include "../app/source_file.hpp"
 #include "../app/wire.hpp"
 
 #include <SDL3/SDL.h>
@@ -252,7 +253,43 @@ void keyboard_journey(const fs::path& output, WindowOptions window) {
     index_journey(folder);
 }
 
+void semantic_exclusions(const fs::path& runtime, const fs::path& models) {
+    FixtureRoot fixture;
+    const auto folder = fixture.path / "watched";
+    file(folder / "public" / "travel.md");
+    file(folder / ".notes.txt");
+    file(folder / ".excluded" / "private.txt");
+    LocalSettings settings;
+    settings.runtime = utf8(runtime);
+    settings.embedding = settings.reranking = ModelChoice::automatic;
+    settings.embedding_directory = utf8(models / "e5-int8");
+    settings.reranker_directory = utf8(models / "mmarco-int8");
+    WorkspaceSearch work;
+    work.configure(settings, fixture.path / "private");
+    work.choose(folder);
+    work.search({"railway", ItemKind::files, {}});
+    await([&] {
+        const auto view = work.view();
+        return view.has_snapshot && !view.local.busy && !view.searching && view.local.reranking.device == "CPU";
+    }, "CPU semantic search did not settle");
+    const auto view = work.view();
+    require(view.error.empty() && view.matches->size() == 1 && view.matches->front().name == "travel.md" &&
+        !view.matches->front().evidence.empty() && view.matches->front().evidence.front().kind == EvidenceKind::semantic,
+        "Expected only the visible semantic document in desktop results");
+}
+
 void local_contract(const fs::path& folder, const fs::path& private_base) {
+    // Simulate an existing, correctly versioned passage that the current
+    // root's descendant policy excludes. This also runs without model files.
+    auto scope = private_base / "source";
+    const auto hidden = scope / ".excluded";
+    file(hidden / "private.txt");
+    const auto doc = read_document(hidden, hidden / "private.txt");
+    require(doc.has_value(), "The explicitly selected root should be searchable");
+    const planb_search_semantic_source old{{doc->path.data(), doc->path.size()}, {},
+        {doc->revision.data(), doc->revision.size()}};
+    require(!semantic_access(&scope, &old), "Previously indexed passage bypassed descendant exclusions");
+
     LocalSettings stored;
     stored.hardware = true;
     stored.experimental_gpu = true;
@@ -583,6 +620,10 @@ void device_journey(const fs::path& output, WindowOptions window, const fs::path
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 4 && std::string_view(argv[1]) == "semantic-exclusions") {
+            semantic_exclusions(native_path(argv[2]), native_path(argv[3]));
+            return 0;
+        }
         require(argc == 5 || argc == 6 || argc == 10, "Expected output, width, height, text scale, and optional mode");
         const auto output = native_path(argv[1]);
         fs::create_directories(output);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble the private Windows x64 candidates from the retained native build."""
+"""Assemble private Windows x64 candidates from r4 and the corrected app executable."""
 
 import argparse
 import hashlib
@@ -12,6 +12,10 @@ import zipfile
 
 NATIVE_SHA256 = "8a05584d01167bec0103011bc2ec9d1224ebca5a97871b9ef65be07327655415"
 NATIVE_SDK_SHA256 = "261c162191fa1a01461ce710f422fbf294311c5d22ab790721633477a5cd3a4f"
+NATIVE_EXE_SHA256 = "eeec570717dfbd2ac5fd002c787a26443c2db2fd69b47c10685ba3643901d802"
+APP_EXE_SHA256 = "73fba159f6f50efe11747df4e5ca26916ea2a76b348a388e7f85ab76d0c58e9a"
+APP_EXE = "bin/planb-search-app.exe"
+TOOLCHAIN = "llvm-mingw-20261215-ucrt"
 APP = "planb-search-app-0.1.0-windows-x64.zip"
 SDK = "planb-search-sdk-0.1.0-windows-x64.zip"
 ORT_DLLS = ("onnxruntime.dll", "onnxruntime_providers_shared.dll")
@@ -21,6 +25,8 @@ SBOM = "sbom.spdx.json"
 LOCK = "manifest.lock"
 PACKAGE_DATE = (2027, 1, 1, 0, 0, 0)
 DESKTOP_COMPONENTS = (
+    ("LLVMRuntime", "LLVM C++ runtime and unwinder", TOOLCHAIN, "NOASSERTION", "STATIC_LINK"),
+    ("MinGW", "MinGW-w64 runtime and winpthreads", TOOLCHAIN, "NOASSERTION", "STATIC_LINK"),
     ("SDL", "SDL3", "4efb4a0d95e8187a77f2574d197e6843e483c5bf", "Zlib", "STATIC_LINK"),
     ("ImGui", "Dear ImGui", "367b2c24f399988ddafc0bb4628da0106bcc09be", "MIT", "STATIC_LINK"),
     ("Clay", "Clay", "b25a31c1a152915cd7dd6796e6592273e5a10aac", "Zlib", "STATIC_LINK"),
@@ -110,6 +116,11 @@ def app_sbom(sdk, lock):
             "licenseConcluded": "NOASSERTION", "licenseDeclared": license_id,
             "copyrightText": "NOASSERTION",
         })
+        if identifier == "App":
+            document["packages"][-1]["sourceInfo"] = (
+                f"Windows x64 Release cross-linked with {TOOLCHAIN} clang++ "
+                f"-static -U__SIZEOF_INT128__. Executable SHA-256 {APP_EXE_SHA256}."
+            )
         if relationship:
             relationships.append({
                 "spdxElementId": "SPDXRef-App", "relationshipType": relationship,
@@ -134,7 +145,7 @@ def app_members(native):
         yield f"bin/{dll}", f"sdk/bin/{dll}"
 
 
-def assemble_app(output, native, sdk, sdk_sha, guide):
+def assemble_app(output, native, sdk, sdk_sha, guide, executable):
     cli = "share/planb-search-app/cli.md"
     docs = {
         "README.md": guide,
@@ -144,7 +155,11 @@ def assemble_app(output, native, sdk, sdk_sha, guide):
     with zipfile.ZipFile(output, "w") as archive:
         for path, source in sorted(app_members(native)):
             payload = native.read(source)
-            if path == cli:
+            if path == APP_EXE:
+                if sha(payload) != NATIVE_EXE_SHA256:
+                    raise ValueError("Unexpected native app executable")
+                payload = executable
+            elif path == cli:
                 payload = update_doc(
                     payload,
                     b"library separately. On Windows, use `bin/onnxruntime.dll` from the matching\n"
@@ -159,6 +174,10 @@ def assemble_app(output, native, sdk, sdk_sha, guide):
             "manifest-schema=1\npackage=planb-search-app\npackage-version=0.1.0\n"
             "system=windows\narchitecture=x64\nconfiguration=Release\n"
             f"native-installation-sha256={NATIVE_SHA256}\n"
+            f"native-executable-sha256={NATIVE_EXE_SHA256}\n"
+            f"app-executable-sha256={APP_EXE_SHA256}\n"
+            f"app-toolchain={TOOLCHAIN}\napp-build=cross-linked\n"
+            "app-qualification=pending-native-verification\n"
             f"search-sdk-archive-sha256={sdk_sha}\nort-runtime-version=1.32.0\n"
             "recoll-distribution=external\nmodel-distribution=external\n"
             "transcribe-distribution=external\n\n[files]\n"
@@ -168,23 +187,27 @@ def assemble_app(output, native, sdk, sdk_sha, guide):
         write_member(archive, LOCK, lock.encode())
 
 
-def assemble(native_path, output):
+def assemble(native_path, executable_path, output):
     if output.exists() or output.is_symlink():
         raise ValueError(f"Destination already exists: {output}")
-    if digest(native_path) != NATIVE_SHA256:
+    executable = executable_path.read_bytes()
+    if sha(executable) != APP_EXE_SHA256:
+        raise ValueError("Corrected Windows x64 app executable hash mismatch")
+    native_bytes = native_path.read_bytes()
+    if sha(native_bytes) != NATIVE_SHA256:
         raise ValueError("Native archive does not match the retained Windows x64 build")
 
     with tempfile.TemporaryDirectory(prefix=".delivery-", dir=output.parent) as temp:
         stage = Path(temp) / "archives"
         stage.mkdir(mode=0o700)
-        with zipfile.ZipFile(native_path) as native:
+        with zipfile.ZipFile(io.BytesIO(native_bytes)) as native:
             sdk_bytes = native.read(SDK)
             if sha(sdk_bytes) != NATIVE_SDK_SHA256:
                 raise ValueError("Retained SDK archive hash mismatch")
             guide = (DOCS / "windows-delivery.md").read_bytes()
             with zipfile.ZipFile(io.BytesIO(sdk_bytes)) as sdk:
                 assemble_sdk(stage / SDK, sdk, guide)
-                assemble_app(stage / APP, native, sdk, digest(stage / SDK), guide)
+                assemble_app(stage / APP, native, sdk, digest(stage / SDK), guide, executable)
 
         payloads = {name: {"sha256": digest(stage / name), "bytes": (stage / name).stat().st_size}
                     for name in (APP, SDK)}
@@ -201,10 +224,11 @@ def assemble(native_path, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native_archive", type=Path, help="retained L17 private r4 native ZIP")
+    parser.add_argument("executable", type=Path, help="pinned corrected x64 planb-search-app.exe")
     parser.add_argument("output", type=Path, help="new directory in an existing writable parent")
     args = parser.parse_args()
     try:
-        assemble(args.native_archive, args.output)
+        assemble(args.native_archive, args.executable, args.output)
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         parser.exit(1, f"{error}\n")
 

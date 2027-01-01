@@ -214,6 +214,40 @@ def normalized(rows):
     return result
 
 
+def semantic_exclusions(fixture, args):
+    root = fixture.root
+    (root / ".excluded").mkdir()
+    (root / ".excluded" / "private.txt").write_text("private train schedules", encoding="utf-8")
+    (root / ".notes.md").write_text("private timetable", encoding="utf-8")
+    (root / "Public").mkdir()
+    visible = root / "Public" / "travel.txt"
+    visible.write_text("The station has trains to Berlin.", encoding="utf-8")
+    common = ["--profile", fixture.profile, "--model-dir", args.model_dir,
+              "--embedding", "auto", "--onnx-runtime", args.onnx_runtime]
+
+    def passages():
+        result, _ = fixture.run("search", *common, "--root", root, "--reranker", "auto", "railway")
+        return [row["path"].replace("\\", "/") for row in result["hits"] if row["semantic"]]
+
+    indexed, _ = fixture.run("index", *common, "--root", root)
+    assert indexed["semantic"]["documents"] == 1, indexed
+    assert passages() == ["Public/travel.txt"]
+    if os.name == "nt":
+        from ctypes import windll
+        import stat
+        for path, flag in ((visible, stat.FILE_ATTRIBUTE_HIDDEN), (visible.parent, stat.FILE_ATTRIBUTE_SYSTEM)):
+            original = path.stat().st_file_attributes
+            assert windll.kernel32.SetFileAttributesW(str(path), original | flag)
+            try:
+                assert not passages(), "Stale semantic hit after Windows attribute change"
+                refreshed, _ = fixture.run("refresh", *common, "--root", root)
+                assert refreshed["semantic"]["documents"] == 0, refreshed
+            finally:
+                assert windll.kernel32.SetFileAttributesW(str(path), original)
+            fixture.run("refresh", *common, "--root", root)
+            assert passages() == ["Public/travel.txt"]
+
+
 def parity(fixture, args):
     bundle = Path(args.recoll_bundle).resolve() if args.recoll_bundle else None
     joint = args.case == "parity-cpu"
@@ -341,7 +375,7 @@ def parity(fixture, args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("case", choices=("script-contract", "cancellation", "absent-providers",
-                                         "parity-portable", "parity-recoll", "parity-cpu"))
+                                         "parity-portable", "parity-recoll", "parity-cpu", "semantic-exclusions"))
     parser.add_argument("--cmake", required=True)
     parser.add_argument("--build", required=True)
     parser.add_argument("--config", required=True)
@@ -372,6 +406,7 @@ def main():
             "script-contract": script_contract,
             "cancellation": cancellation,
             "absent-providers": absent_providers,
+            "semantic-exclusions": lambda fixture: semantic_exclusions(fixture, args),
         }[args.case]
         case(fixture)
 

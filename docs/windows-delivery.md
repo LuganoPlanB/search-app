@@ -1,5 +1,10 @@
 # PlanB Search 0.1.0 Windows x64 private candidates
 
+**Private evaluation only.** The corrected desktop and CLI executable
+has not run on Windows. The retained native tests cover an earlier build.
+Refresh each existing semantic profile after upgrading to remove previously
+indexed text from excluded files. See the upgrade steps below.
+
 The app ZIP contains the desktop, CLI, Search and FFSSW DLLs, fonts and the
 pinned ONNX Runtime 1.32.0 pair. The SDK ZIP is the retained native Release
 package with C ABI 1, C++20 headers, CMake targets, examples, an SPDX component
@@ -53,18 +58,58 @@ pair under `bin`. CPU inference on x64 requires SSSE3, SSE4.1, SSE4.2 and
 POPCNT. The application opens local model paths or resolves them from local
 verified storage. No model acquisition is required for basic search.
 
+## Executable provenance and pending Windows checks
+
+The package builder requires the retained r4 installation ZIP and a
+separate corrected executable. It verifies both inputs and replaces only
+`bin/planb-search-app.exe` among the app binaries. The SDK binaries,
+Search and FFSSW DLLs, fonts and ORT pair retain their r4 bytes. The
+archive digests also cover the updated documentation and inventories.
+
+| Input or member | SHA-256 |
+| --- | --- |
+| r4 installation ZIP | `8a05584d01167bec0103011bc2ec9d1224ebca5a97871b9ef65be07327655415` |
+| Superseded r4 executable | `eeec570717dfbd2ac5fd002c787a26443c2db2fd69b47c10685ba3643901d802` |
+| Corrected executable shipped in this app ZIP | `73fba159f6f50efe11747df4e5ca26916ea2a76b348a388e7f85ab76d0c58e9a` |
+
+The x64 Release executable was cross-linked using
+`llvm-mingw-20261215-ucrt`, x86_64 clang++ and
+`-static -U__SIZEOF_INT128__`. It links the L17.1
+`windows-x86_64-llm` static libraries for CPU, GGUF and OpenVINO
+support and the unchanged native SDK Search import library.
+
 Retained connected Windows x64 observations cover one Intel Core Ultra 7
 258V system, Arc 140V driver 32.0.101.9261 and Intel AI Boost driver
 32.0.100.5600. The earlier r3 sustained runs and corrected r4 app/SDK runs
 have separate binary identities. R4 repeated three parity routes and the
-results and settings capture matrix. The final archives preserve the r4
-runtime bytes. The app-local ORT location and clean install lifecycle are
-packaging changes. Ordinary final-path Windows x64 and ARM64 qualification
+results and settings capture matrix. These app observations are historical.
+Ordinary final-path Windows x64 and ARM64 qualification
 is deferred to the separate restart procedure. Native ARM64 inputs and an
 ARM64 delivery ZIP remain unavailable. Linux covers the portable SDK,
 lexical fixture, CPU inference and app development checks. Recoll retrieval
 and native Windows desktop, device and deployment behavior are Windows
 verification targets. Linux application delivery is deferred.
+
+On the next authorized Windows x64 run, record the extracted executable
+hash and test the semantic exclusions before qualifying the app.
+
+1. Configure the app test build with desktop enabled, the installed SDK,
+   `PLANB_CLI_PARITY_RECOLL_BUNDLE` pointing to the installed Plan A
+   Recoll bundle root, `PLANB_CLI_PARITY_ONNX_RUNTIME` pointing to the
+   pinned DLL and
+   `PLANB_CLI_PARITY_MODEL_DIR` containing the two INT8 model directories
+   `e5-int8` and `mmarco-int8`. Run `cli.semantic-exclusions`,
+   `desktop.semantic-exclusions` and `desktop.details.640x720-100` with
+   CTest. Record all three results and the test build identity.
+2. Repeat against the extracted app in both CLI and desktop with synthetic
+   text. Index a visible file, a dot-prefixed file and a file inside a
+   dot-prefixed directory. Only the visible file should supply passages.
+   Set its Windows **Hidden** attribute. Confirm the old passage disappears
+   on search before refresh and stays absent after refresh. Clear the
+   attribute, refresh and check that the passage returns.
+3. Repeat with the **System** attribute on the visible file's parent below
+   the selected root. Restore the original attributes, verify recovery,
+   and retain the results separately from historical r4 evidence.
 
 ### Qualification gates and outcome
 
@@ -155,10 +200,18 @@ separate compiled provider cache with removable provider state.
    client's matching SDK DLLs as a unit. Check filename search first. Update
    an explicit ONNX runtime path to the replacement directory and check the
    provider using a fresh profile or a copy of the old one.
-3. For rollback, close the new processes and reopen the saved whole tree.
+3. Refresh every previously used semantic profile with its matching model,
+   device, runtime and watched folder. Choose **Refresh** in the desktop
+   or run the CLI `refresh` command with the original indexing options.
+   The reader suppresses excluded hits on access. Previously stored text
+   can remain on disk until a successful refresh or profile removal.
+   Keep old backups private and handle them as sensitive data.
+4. For rollback, close the new processes and reopen the saved whole tree.
    Restore its settings and profile backup or rebuild the index. Use the
    matching saved runtime path and the same verified model registry.
-4. To remove an app or SDK deployment, close its processes and remove its
+   Earlier builds can index excluded text again. Keep semantic indexing
+   off if rolling back to such a build.
+5. To remove an app or SDK deployment, close its processes and remove its
    extracted tree. For data removal, remove selected private profiles under
    the desktop's `PlanB/Search/profiles` application data directory and CLI
    profiles specified by `--profile`, after every owner has closed them.
