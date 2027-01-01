@@ -1,13 +1,15 @@
 # Copyright (C) 2026-2027 Denis Roio, Plan B foundation
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-name: Draft release
+name: Release build
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: release-main
+  group: release-${{ github.event_name == 'push' && github.run_id || 'draft' }}
   cancel-in-progress: false
 
 jobs:
@@ -34,8 +36,8 @@ jobs:
           branch: ${{ github.sha }}
           tagFilter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
           skipInvalidTags: true
-          noNewCommitBehavior: silent
-          noVersionBumpBehavior: silent
+          noNewCommitBehavior: current
+          noVersionBumpBehavior: patch
 
   build:
     needs: version
@@ -44,7 +46,7 @@ jobs:
     with:
       version: ${{ needs.version.outputs.number }}
 
-  draft:
+  package:
     needs: [version, build]
     permissions:
       contents: write
@@ -67,7 +69,13 @@ jobs:
           gzip -n -c build/ffssw.tar > dist/libffssw-source.tar.gz
           python3 -I ci/verify-release.py "$VERSION"
           (cd dist && sha256sum -- * > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: planb-search-release
+          path: dist/
+          if-no-files-found: error
       - name: Draft for review
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

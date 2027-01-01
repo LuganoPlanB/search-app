@@ -10,11 +10,15 @@ Actions to repeat either profile. Models stay in the runner workspace.
 
 ## Releases
 
-Dispatch **Draft release** from main after merging release changes.
-The first release is v0.1.0. Subsequent versions come from
-`ietf-tools/semver-action` and conventional commits since the last version
-tag. A run without a version bump skips the build. The draft uses the exact
-tested commit and includes SHA256SUMS. Review and publish the draft once
+Every push to main, including a merged pull request, starts **Release build**.
+Download the verified packages, sources and SHA256SUMS from the run's
+`planb-search-release` artifact. The first version is v0.1.0.
+Subsequent versions come from `ietf-tools/semver-action` and conventional
+commits since the last version tag, with a patch bump as the fallback.
+Successive builds can share a version until a tag is published.
+
+Run **Release build** manually on main to also create a GitHub release
+draft for the tested commit. Review and publish the draft once
 signing and corresponding-source requirements are satisfied. No workflow
 publishes a draft automatically.
 
