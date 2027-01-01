@@ -5,4 +5,4 @@ For a private release, download `planb-search-sdk-windows-x64.zip` beside the Se
 
 Linux x64 includes the static musl CLI and SDK. Desktop and optional inference backends are excluded from this Linux build. No model weights are bundled.
 
-Before publication, review signing, all third-party notices and corresponding source for the exact shipped dependencies.
+The Windows packages are unsigned. Review third-party notices and corresponding source requirements before redistributing.

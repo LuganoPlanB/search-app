@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.event_name == 'push' && github.run_id || 'draft' }}
+  group: release-main
   cancel-in-progress: false
 
 jobs:
@@ -28,29 +28,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: changes
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          range=HEAD
-          if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
-            range="$BEFORE..HEAD"
-          fi
-          paths=(':(exclude)docs/**' ':(exclude)*.md' ':(exclude)*.rst' ':(exclude)*.org')
-          git log --format=%s "$range" -- "${paths[@]}" > "$RUNNER_TEMP/subjects"
-          git log --format=%b "$range" -- "${paths[@]}" > "$RUNNER_TEMP/bodies"
-          if grep -Ei '^(feat|feature|fix|bugfix|perf|refactor|tests?)(\([^)]+\))?!?: |^[a-z-]+(\([^)]+\))?!: ' "$RUNNER_TEMP/subjects" >/dev/null ||
-             grep -E '^BREAKING[ -]CHANGE: ' "$RUNNER_TEMP/bodies" >/dev/null; then
-            echo "bump=true" >> "$GITHUB_OUTPUT"
-          fi
       - id: first
-        if: steps.changes.outputs.bump == 'true'
         run: |
           if ! git tag --merged HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "number=0.1.0" >> "$GITHUB_OUTPUT"
           fi
       - id: semver
-        if: steps.changes.outputs.bump == 'true' && steps.first.outputs.number == ''
+        if: steps.first.outputs.number == ''
         uses: ietf-tools/semver-action@46feaa27e7375da0e3d602721e9fb9573598b880
         with:
           token: ${{ github.token }}
@@ -95,8 +79,7 @@ jobs:
           name: planb-search-release
           path: dist/
           if-no-files-found: error
-      - name: Draft for review
-        if: github.event_name == 'workflow_dispatch'
+      - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -105,5 +88,5 @@ jobs:
             echo "A release for $tag already exists" >&2
             exit 1
           fi
-          gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "PlanB Search $tag" \
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "PlanB Search $tag" \
             --generate-notes --notes-file docs/release-notes.md

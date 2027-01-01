@@ -12,21 +12,14 @@ Actions to repeat either profile. Models stay in the runner workspace.
 
 Pushes and merges to main start **Release build** unless they only touch
 `docs/` (including the website) or Markdown, reStructuredText and Org files.
-Only pushes with a version bump build packages. The check looks at the
-new commits touching other files in the push, including commits brought in by a merge. It
-recognizes breaking changes, features and patch types (`fix`, `bugfix`,
-`perf`, `refactor`, `test`, `tests`). A docs-only or `ci:` push skips
-packaging even before the first release.
-Download the verified packages, sources and SHA256SUMS from the run's
-`planb-search-release` artifact. The first version is v0.1.0.
-Subsequent versions come from `ietf-tools/semver-action` and conventional
-commits since the last version tag.
-Successive builds can share a version until a tag is published.
+The first release is v0.1.0. After that, `ietf-tools/semver-action`
+determines the bump from conventional commits since the last version tag.
+Without a bump the workflow skips packaging and publication.
 
-Run **Release build** manually on main to also create a GitHub release
-draft for the tested commit. Review and publish the draft once
-signing and corresponding-source requirements are satisfied. No workflow
-publishes a draft automatically.
+Once all builds and package checks pass, the workflow publishes a GitHub
+release for the tested commit with packages, sources and SHA256SUMS.
+Manual runs on main follow the same rules. The same files are available
+in the run's `planb-search-release` artifact.
 
 The release tag carries the version in the URL. For example, the Setup
 asset at v0.1.0 is
