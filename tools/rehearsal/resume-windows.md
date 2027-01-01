@@ -7,6 +7,44 @@ connected observations, and close each remaining check for the exact tested
 package. Skip GitHub CI and reserve physical GPU and NPU work for its separate
 authorization.
 
+## Final candidate restart
+
+The current x64 handoff is in `artifacts/planb-search/windows-x64` in the
+workspace. Check its `archives.json` against the ZIP sidecars and keep
+the exact digests with every result. The SDK carries the r4 MSVC runtime,
+headers and libraries; handoff documentation and package metadata were
+updated after the connected r4 run. The app carries the r4 executable,
+Search and FFSSW DLLs plus the matching ORT 1.32.0 pair next to them.
+Check the app-local ORT path during the fresh native run. Use the paired
+runtime DLLs and current publisher inputs listed in the handoff guides.
+
+On an authorized Windows x64 host, extract the app and SDK independently
+to fresh standard-user paths with spaces. Build and run the installed C
+and C++20 examples from the SDK ZIP with the x64 MSVC developer tools.
+From the app ZIP, exercise the filename CLI, Recoll parity, CPU Auto
+using app-local ORT, BotPsy, and the separately pinned Transcribe and Tiny
+route with synthetic inputs. Exercise Explorer launch, picker confirm
+and cancel, GUI search, and diagnostic export. Capture the results at
+1120×760 and 640×720 with both 100% and 200% font scales. Record the
+effective OS DPI and actual viewport independently of the app font scale.
+Repeat the lifecycle rehearsal in separate clean native directories and
+verify that both installations may be removed while a shared model
+snapshot and an independently retained profile remain available.
+
+Keep the connected native evidence at `.gestalt/evidence/planb-search/L17`.
+Use its reproduction instructions for exact binary, fixture, model, and
+visual identities. Keep the older r3 timing and corrected r4 behavior
+separate. Native final-path runs, live NTFS and privacy checks, and
+the standard-user disconnected cases remain the ordinary restart work.
+Apply the operator's current network qualifications at dispatch.
+
+For ARM64, first obtain native MSVC build evidence and a matching full
+FFSSW/Recoll core, ORT pair, independent SDK clients, app and approved
+Transcribe artifacts. Check architecture, imports and hashes before
+testing. No ARM64 app or SDK package is currently supplied. Follow the
+applicable test and export checklist below. The package pins in the next
+section are historical and belong to the earlier qualification kit.
+
 ## Bind the candidate and inputs
 
 Use the authorized `planb/search-sdk` candidate and the operator-supplied
