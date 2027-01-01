@@ -48,7 +48,8 @@ inline bool valid_session_options(const planb_llm_session_options* options) noex
         return false;
     if (options->mode == PLANB_LLM_CPU)
         return true;
-    if (options->mode != PLANB_LLM_ONNX_HARDWARE || options->setup_timeout_ms > 60000 ||
+    if ((options->mode != PLANB_LLM_ONNX_HARDWARE && options->mode != PLANB_LLM_ONNX_FORCE_NPU &&
+         options->mode != PLANB_LLM_ONNX_FORCE_GPU) || options->setup_timeout_ms > 60000 ||
         options->installed_provider_count > 8 ||
         (options->installed_provider_count != 0 && !options->installed_providers))
         return false;

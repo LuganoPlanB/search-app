@@ -12,10 +12,11 @@ archives. CMake checks their SHA-256 digests before extracting them.
 
 | CMake cache entry | Archive | SHA-256 |
 | --- | --- | --- |
-| `PLANB_LLM_ONNXRUNTIME_PACKAGE` | [Microsoft.ML.OnnxRuntime 1.22.1 NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.22.1) | `7b091e012dcfef2f9cc965f2252041101b1840c748ffbc1c18ba047bd6508b1c` |
+| `PLANB_LLM_ONNXRUNTIME_PACKAGE` | [Microsoft.ML.OnnxRuntime 1.32.0 NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0) | `a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db` |
 | `PLANB_LLM_SENTENCEPIECE_ARCHIVE` | [SentencePiece 0.2.1 PyPI source archive](https://pypi.org/project/sentencepiece/0.2.1/#files) | `8138cec27c2f2282f4a34d9a016e3374cd40e5c6e9cb335063db66a0a3b71fad` |
 
-The provider build installs the CPU runtime under the Windows `bin` directory
+The provider build installs the CPU runtime and its provider support library
+under the Windows `bin` directory
 or Linux `lib/planb-llm` directory, along with third-party notices under
 `share/planb-llm`. Pass the absolute path of that runtime to the embedder. Use a
 trusted installation directory. The runtime binary must match the pinned
@@ -29,12 +30,20 @@ The embedder and reranker share an ONNX Runtime environment while sessions use
 the same loaded runtime. Before creating that environment, the SDK disables
 ONNX Runtime telemetry and then confirms suppression before configuring the
 first session. If either call fails, opening the handle returns
-`PLANB_LLM_PROVIDER_UNAVAILABLE`. The pinned 1.22.1
+`PLANB_LLM_PROVIDER_UNAVAILABLE`. The pinned 1.32.0
 implementation ignores the environment argument and disables the default
 platform provider, allowing the first call before environment initialization.
 The SDK checks the runtime version and target binary hash before using this
 version-specific behavior. Applications and OS tracing controllers can manage
-their tracing separately. [ONNX Runtime 1.22.1 implementation](https://github.com/microsoft/onnxruntime/blob/v1.22.1/onnxruntime/core/session/onnxruntime_c_api.cc#L218-L225)
+their tracing separately. [ONNX Runtime 1.32.0 implementation](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/core/session/onnxruntime_c_api.cc#L311-L318)
+
+The CPU tests select a numerical profile by exact runtime version. On the
+tested Linux x64 host, the pinned 1.32.0 runtime agrees with independently
+regenerated Python 1.32.0 INT8 references. Its outputs exceed the legacy
+reference tolerances, so the tests report the historical differences
+separately. The tolerances, model files, preprocessing and production
+signature are the same. Rebuild existing profiles with the matching runtime
+before comparing or querying their vectors.
 
 Use the manifest from `planb::llm::embedding_manifest` with the offline model
 resolver or explicit import/acquisition API. The manifest pins the graph and
@@ -63,7 +72,11 @@ embedding and reranking workloads select independently. A Windows host can
 supply qualified, already installed ORT plug-in libraries with absolute local
 paths, byte counts and SHA-256 digests. Source the list and the dependencies
 from a trusted deployment. Use a local fixed drive and libraries with the
-ORT 1.22 plug-in interface.
+ORT 1.32 plug-in interface. Qualify the provider's exact prebuilt package, dependencies,
+hardware and graphs together before enabling it in a deployment.
+Keep `onnxruntime_providers_shared.dll` from the exact NuGet package beside
+`onnxruntime.dll`. The SDK verifies that companion before registering a
+hardware provider. The CPU path loads only the pinned runtime.
 
 The SDK skips missing libraries and registers verified local plug-ins via ORT.
 It tries devices reported by ORT in NPU, GPU order. CPU mode never enumerates
@@ -73,12 +86,11 @@ would require a separately qualified self-contained Windows App SDK runtime
 and installed-only registration. [Microsoft's registration guide](https://learn.microsoft.com/en-us/windows/ai/new-windows-ml/register-execution-providers)
 
 A hardware session must initialize with CPU graph fallback disabled. A rejected
-graph moves selection to the next device or CPU. ORT 1.22 has no public
-assignment report that can quantify partial offload, so a failed assignment stays
-unknown. Selection reports the admitted device, provider, setup phases and
-fallback reason. The execution flag records a successful ORT inference call.
-Physical operator placement and acceleration benefits require separate native
-measurement. [ORT 1.22 session configuration](https://github.com/microsoft/onnxruntime/blob/v1.22.1/include/onnxruntime/core/session/onnxruntime_session_options_config_keys.h)
+graph moves selection to the next device or CPU. ORT 1.32 can report graph
+assignments. Executed operator placement and partial offload still require
+separate native evidence. Selection reports the admitted device,
+provider, setup phases and fallback reason. The execution flag records a
+successful ORT inference call. [ORT 1.32 session configuration](https://github.com/microsoft/onnxruntime/blob/v1.32.0/include/onnxruntime/core/session/onnxruntime_session_options_config_keys.h)
 
 The SDK opens the portable session before working with hardware. The hardware
 setup budget defaults to five seconds and covers its discovery, registration
@@ -86,6 +98,12 @@ and graph setup. A synchronous driver call can outlive that wait. In that case
 the caller gets CPU and other hardware requests get a busy fallback while the
 existing attempt settles. The active call retains its runtime, and Windows
 keeps the hosting module mapped until process exit.
+
+For isolated qualification, pass `PLANB_LLM_ONNX_FORCE_NPU` or
+`PLANB_LLM_ONNX_FORCE_GPU` in the same options structure. These diagnostic
+modes consider the requested kind only, skip `.AUTO` variants and fail if
+that explicit device cannot admit the graph. They preserve the ordinary
+automatic NPU, GPU and CPU preference in `PLANB_LLM_ONNX_HARDWARE`.
 
 ## Standard-user Windows startup trace
 
@@ -120,6 +138,10 @@ inference result. It has no OS event coverage on its own.
 
 ## Embeddings and index identity
 
+Rebuild semantic profiles with the 1.32.0 runtime before using them with the
+updated SDK. Their signatures include the runtime version. Keep the matching
+previous package and profiles together for rollback.
+
 Send UTF-8 documents as passages and search terms as queries. The embedder
 prepends `query: ` or `passage: ` and uses SentencePiece with XLM-R vocabulary
 IDs. The model's own SentencePiece normalization governs whitespace and Unicode
@@ -145,8 +167,13 @@ Run `ctest --test-dir <build> -R '^llm\.(e5|installed)' --no-tests=error
 installed C client. The reference compares original synthetic passages and
 queries without network access. To regenerate the fixtures, run
 `python3 tests/e5_reference.py --fp32 <fp32-model> --int8 <int8-model>
---output <output-directory>` with NumPy 2.2.6, ONNX Runtime 1.22.1 and
-SentencePiece 0.2.1 available to that interpreter.
+--output <new-output-directory>` with NumPy 2.2.6, ONNX Runtime 1.32.0 and
+SentencePiece 0.2.1. Use the existing pinned original INT8 and FP32 models.
+The generator verifies the graph and tokenizer hashes and disables ORT
+telemetry before creating sessions. It writes the versioned INT8 fixture
+and local token and FP32 diagnostics. The checked-in FP32, retrieval and
+token references still gate acceptance. The legacy INT8 file provides
+compatibility diagnostics. See the [profile provenance](#ort-1320-int8-cpu-reference-provenance).
 
 ## Rerank a candidate list
 
@@ -179,9 +206,38 @@ Set `PLANB_LLM_MMARCO_TEST_MODEL` to the verified local snapshot for the four
 language fixtures and warm CPU benchmark. The benchmark reports p50/p95 for
 40 batches of four candidates after four warm-up calls and peak process RSS
 including model load. To regenerate fixture logits, run
-`python3 tests/mmarco_reference.py --model <reference-model> --output <output-directory>`
-with NumPy 2.2.6, ONNX Runtime 1.22.1 and Tokenizers 0.21.4. The reference directory
-also contains the pinned upstream `tokenizer.json` and `onnx/model.onnx` FP32
-graph. The no-AVX reference uses the same command with the Python process
-running under `qemu-x86_64 -cpu Nehalem-v1` and writes its INT8 output as
-`mmarco-int8-no-avx.txt`. The tests use synthetic query and passage data.
+`python3 tests/mmarco_reference.py --model <reference-model> --output <new-output-directory>`
+with NumPy 2.2.6, ONNX Runtime 1.32.0 and Tokenizers 0.21.4. The reference
+directory also contains the pinned upstream `tokenizer.json` and
+`onnx/model.onnx` FP32 graph. Run the same script under
+`qemu-x86_64 -cpu Nehalem-v1` with `--cpu-profile no-avx` and a separate
+fresh output directory for the emulated no-AVX reference. This option labels
+the output file. The emulator determines instruction availability. Both
+runs verify the original graph and tokenizer hashes, disable ORT telemetry
+before session creation, and use the same synthetic query and passage data.
+The test compares logits against the two 1.32.0 CPU profiles with the
+existing INT8 and FP32 tolerances. Ranking must agree with the historical
+native and no-AVX references and the frozen FP32 reference.
+
+### ORT 1.32.0 INT8 CPU reference provenance
+
+The independent Python generator used the x86-64 [ONNX Runtime 1.32.0
+PyPI wheel](https://pypi.org/project/onnxruntime/1.32.0/#files) with SHA-256
+`02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba`. The
+SDK tests use the separate Microsoft NuGet pin. Both generators use
+explicit CPU sessions with extended graph optimization, two intra-op
+threads and one inter-op thread.
+
+| Runtime-keyed fixture in `tests/fixtures` | SHA-256 |
+|---|---|
+| `e5-int8-ort-1.32.0.txt` | `e51ed9dd83829a2b790e020808fffcf59904d2d885dee29f40ef1e900c9833d4` |
+| `mmarco-int8-ort-1.32.0.txt` | `f2288936ac0d980f3ec470f4b9b336b070e2067f2d25df07bbba52d769ce65f5` |
+| `mmarco-int8-ort-1.32.0-no-avx.txt` | `a8ce7d98818c102c5b49efdedc44fda66ab8bcfdd88a899a1630c7caa1ac8081` |
+
+The generators read the repository's existing synthetic `e5-text.tsv`,
+`e5-retrieval.tsv` and `mmarco-pairs.tsv` inputs. Use only these new
+runtime-keyed INT8 files for 1.32.0 numerical acceptance. Earlier files
+remain available to report legacy differences and verify ranking, and
+existing semantic indexes need a rebuild when migrating to 1.32.0.
+The emulated reference covers the numerical comparison. It does not
+qualify a separate native Windows or ARM64 execution path.

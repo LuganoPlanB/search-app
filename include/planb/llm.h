@@ -62,7 +62,12 @@ typedef struct planb_llm_provider_info {
 } planb_llm_provider_info;
 
 typedef int32_t planb_llm_mode;
-enum { PLANB_LLM_CPU = 0, PLANB_LLM_ONNX_HARDWARE = 1 };
+enum {
+    PLANB_LLM_CPU = 0,
+    PLANB_LLM_ONNX_HARDWARE = 1,
+    PLANB_LLM_ONNX_FORCE_NPU,
+    PLANB_LLM_ONNX_FORCE_GPU
+};
 
 typedef int32_t planb_llm_device;
 enum { PLANB_LLM_DEVICE_CPU = 0, PLANB_LLM_DEVICE_NPU, PLANB_LLM_DEVICE_GPU };
@@ -105,8 +110,9 @@ typedef struct planb_llm_installed_provider {
     const char* sha256;
 } planb_llm_installed_provider;
 
-/* Initialize size to sizeof(planb_llm_session_options). CPU ignores the
-   installed provider list. Hardware accepts up to eight entries and a setup
+/* Initialize size to sizeof(planb_llm_session_options). Forced ONNX modes are
+   for diagnostics and require a matching device without any CPU fallback.
+   CPU ignores the installed provider list. Hardware accepts up to eight entries and a setup
    timeout up to 60000 ms (zero uses the SDK default). */
 typedef struct planb_llm_session_options {
     size_t size;

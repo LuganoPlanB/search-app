@@ -53,7 +53,8 @@ struct planb_llm_embedder {
           revision(manifest.revision),
           signature("planb-e5:v1;weights=" + manifest.files[0].sha256 +
                     ";tokenizer=" + manifest.files[1].sha256 +
-                    ";spm=0.2.1;ort=1.22.1;preprocessing=e5-xlm-r-v1;output=f32[batch,384]") {}
+                    ";spm=0.2.1;ort=" + planb::llm::detail::ort_runtime_version +
+                    ";preprocessing=e5-xlm-r-v1;output=f32[batch,384]") {}
 
     planb::llm::detail::E5Tokenizer tokenizer;
     planb::llm::detail::OrtCpuSession session;
@@ -76,7 +77,7 @@ const char* planb_llm_status_string(planb_llm_status status) {
     case PLANB_LLM_CANCELLED: return "Inference cancelled.";
     case PLANB_LLM_MODEL_MISSING: return "Model files are missing. Import the pinned model to use it offline.";
     case PLANB_LLM_INTEGRITY_ERROR: return "A model or runtime file failed verification.";
-    case PLANB_LLM_PROVIDER_UNAVAILABLE: return "The pinned CPU inference provider is unavailable.";
+    case PLANB_LLM_PROVIDER_UNAVAILABLE: return "No compatible inference provider could be opened for the requested device and model.";
     case PLANB_LLM_INFERENCE_ERROR: return "Inference failed.";
     case PLANB_LLM_RESOURCE_ERROR: return "An inference resource could not be opened or allocated.";
     }

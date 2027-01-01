@@ -1,0 +1,25 @@
+{
+  "documents": {
+    "alpha.txt": "Die Fahrgäste warten am Bahnhof auf den Zug nach Berlin.",
+    "beta.txt": "Les voyageurs attendent à la gare le train direct pour Berlin.",
+    "delta.txt": "La estación ferroviaria ofrece trenes directos a Berlín.",
+    "gamma.txt": "The garden gate is open. Please return to the garden.",
+    "orchard.txt": "An orchard needs fresh water and plenty of sunlight.",
+    "clinic.txt": "La clinique est fermée lundi pour la maintenance.",
+    "piano.txt": "Die Pianistin probt am Morgen ein Konzert.",
+    "vela.txt": "Una vela ilumina la mesa durante la cena.",
+    "Reports/quarterly.pdf": "Synthetic filename fixture.",
+    "Reports/quarterly.txt": "Synthetic filename fixture.",
+    "Drafts/quarterly.pdf": "Synthetic filename fixture."
+  },
+  "queries": [
+    {"text": "Gare et train pour Berlin", "allowed_top_three": ["alpha.txt", "beta.txt", "delta.txt"]},
+    {"text": "Wo fährt der Zug nach Berlin ab?", "allowed_top_three": ["alpha.txt", "beta.txt", "delta.txt"]},
+    {"text": "Tren directo a Berlín", "allowed_top_three": ["alpha.txt", "beta.txt", "delta.txt"]}
+  ],
+  "botpsy": {
+    "query": "Find PDF files under \"Archive/Annual Reports\"",
+    "conditions": {"extension": "pdf", "under": "Archive/Annual Reports"}
+  },
+  "speech_word": "garden"
+}

@@ -61,6 +61,24 @@ int injected() {
             fallback.selection.info.phases != PLANB_LLM_PHASE_GRAPH_SETUP)
             return 3;
     }
+    auto automatic_gpu = gpu;
+    automatic_gpu.device = {PLANB_LLM_DEVICE_GPU, 0x8086, 5, "OpenVINOExecutionProvider.AUTO"};
+    const std::array dual_device_plugin{intel, automatic_gpu, gpu};
+    ProviderSetup<int> forced_gpu;
+    forced_gpu.selection.info.requested = PLANB_LLM_ONNX_FORCE_GPU;
+    select_device(forced_gpu, std::span<const FakeDevice>(dual_device_plugin), attempt, {});
+    if (!forced_gpu.session || forced_gpu.selection.info.device != PLANB_LLM_DEVICE_GPU ||
+        forced_gpu.selection.info.device_id != gpu.device.device_id)
+        return 11;
+
+    ProviderSetup<int> forced_npu;
+    forced_npu.selection.info.requested = PLANB_LLM_ONNX_FORCE_NPU;
+    auto automatic_npu = automatic_gpu;
+    automatic_npu.device.kind = PLANB_LLM_DEVICE_NPU;
+    const std::array no_explicit_npu{gpu, automatic_npu, failed};
+    select_device(forced_npu, std::span<const FakeDevice>(no_explicit_npu), attempt, {});
+    if (forced_npu.session || forced_npu.selection.info.reason != PLANB_LLM_GRAPH_REJECTED)
+        return 12;
     return 0;
 }
 
@@ -130,6 +148,26 @@ int startup(const std::filesystem::path& runtime, const std::filesystem::path& m
     return 0;
 }
 
+int forced_missing(const std::filesystem::path& runtime, const std::filesystem::path& model) {
+    if (std::string_view(planb_llm_status_string(PLANB_LLM_PROVIDER_UNAVAILABLE)) !=
+        "No compatible inference provider could be opened for the requested device and model.")
+        return 14;
+    const auto runtime_path = runtime.u8string();
+    const auto model_path = model.u8string();
+    for (const auto mode : {PLANB_LLM_ONNX_FORCE_NPU, PLANB_LLM_ONNX_FORCE_GPU}) {
+        const planb_llm_session_options options{sizeof(options), mode, nullptr, 0, 0};
+        planb_llm_embedder* embedder = nullptr;
+        const auto status = planb_llm_embedder_open_with_options(PLANB_LLM_E5_INT8,
+            reinterpret_cast<const char*>(runtime_path.c_str()), reinterpret_cast<const char*>(model_path.c_str()),
+            &options, nullptr, &embedder);
+        const bool refused = !embedder && status == PLANB_LLM_PROVIDER_UNAVAILABLE;
+        planb_llm_embedder_destroy(embedder);
+        if (!refused)
+            return 13;
+    }
+    return 0;
+}
+
 } // namespace
 
 #ifdef _WIN32
@@ -149,6 +187,8 @@ int main(int argc, char** argv) {
             const std::filesystem::path mode(argv[1]);
             if (mode == "cpu" || mode == "missing")
                 return startup(argv[2], argv[3], mode == "missing");
+            if (mode == "forced-missing")
+                return forced_missing(argv[2], argv[3]);
         }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

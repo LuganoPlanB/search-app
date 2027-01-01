@@ -30,7 +30,7 @@ inputs to this delivery, and the source fulfillment set is separate.
 | Delivered component | Evidence and obligations for distribution |
 |---|---|
 | libffssw DLL / shared library | The packaged `libffssw/NOTICE` grants GPL-3.0-or-later and the companion `LICENSE` provides the GPLv3 text. Retain both. BSD or MIT terms cannot be inferred from the C interface. Review the terms for the actual linked combination and supply the Corresponding Source required by the applicable GPLv3 §6 conveyance method. The lock identifies the pinned FFSSW revision and source archive. Include the build scripts, changes and build inputs needed to generate the conveyed object code and any additional Corresponding Source required for the combination under §1. A hash, a version label or a general upstream URL alone does not provide that source. |
-| ONNX Runtime 1.22.1, optional | Preserve the shipped MIT `LICENSE` and `ThirdPartyNotices.txt` from the exact NuGet package. Follow the component-specific conditions and any source availability obligations in those notices for the binary you convey. The SPDX entry records the principal license and payload identity, with supplier notices covering bundled subcomponents. |
+| ONNX Runtime 1.32.0, optional | Preserve the shipped MIT `LICENSE` and `ThirdPartyNotices.txt` from the exact NuGet package. Follow the component-specific conditions and any source availability obligations in those notices for the binary you convey. The SPDX entry records the principal license and payload identity, with supplier notices covering bundled subcomponents. |
 | SentencePiece 0.2.1, optional | The exact archive contains Apache-2.0 SentencePiece and Abseil, BSD-licensed Darts Clone and Protobuf Lite, and MIT-licensed esaxx. Keep their respective texts and applicable attributions. Follow Apache-2.0 §4 for retention of applicable notices and identification of modified files when conveying modified source. |
 | llama.cpp / ggml b12169, optional | Keep the pinned archive's MIT license and copyright notice with the installed archives. Model weights use their own license and are outside the SDK ZIP. |
 | Platform runtime | Linux uses host OpenSSL Crypto and standard system runtimes. Their license and delivery obligations depend on the exact build you convey if bundling them. On Windows, use an approved, architecture-matching Microsoft CRT already installed or supply only files Microsoft lists as redistributable under your license. Platform runtime installers are outside the SDK ZIP. |
@@ -38,8 +38,8 @@ inputs to this delivery, and the source fulfillment set is separate.
 Primary references for the terms and delivery options are the
 [GNU GPLv3 text](https://www.gnu.org/licenses/gpl-3.0.html),
 [Apache-2.0 §4](https://www.apache.org/licenses/LICENSE-2.0),
-[ONNX Runtime 1.22.1 license](https://github.com/microsoft/onnxruntime/blob/v1.22.1/LICENSE),
-[ONNX Runtime 1.22.1 third-party notices](https://github.com/microsoft/onnxruntime/blob/v1.22.1/ThirdPartyNotices.txt),
+[ONNX Runtime 1.32.0 license](https://github.com/microsoft/onnxruntime/blob/v1.32.0/LICENSE),
+[ONNX Runtime 1.32.0 third-party notices](https://github.com/microsoft/onnxruntime/blob/v1.32.0/ThirdPartyNotices.txt),
 [SentencePiece 0.2.1 license](https://github.com/google/sentencepiece/blob/v0.2.1/LICENSE),
 [OpenSSL version-specific licensing](https://openssl-library.org/source/license/), and
 [Microsoft's redistributable terms and file guidance](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
@@ -91,6 +91,18 @@ Recoll overlays, CRT installers and test host runtime 1.21.0. Verify the
 publisher's release identities and rights before adding any optional pack.
 Matching ARM64 Recoll and speech helper qualification is outstanding.
 The Yoga results apply to the observed x64 host, runtime versions and fixtures.
+The current 1.32.0 runtime pin requires a matching SDK and app bundle and a new
+Windows runtime qualification. Keep the 1.22.1 observations bound to their
+original binaries. Rebuild semantic profiles for the new runtime and use the
+previous matching package and profiles for rollback.
+Windows x64 registration with Intel.ML.OnnxRuntime.EP.OpenVINO 1.9.0,
+ORT 1.32.0 and its pinned provider support DLL exposed explicit NPU, GPU
+and CPU entries in addition to the `.AUTO` variants. The earlier 1.4.0
+provider with ORT 1.23.0 logged an unavailable API 24 request before completing
+registration with API 23. These observations cover registration and device
+enumeration. The exact provider, runtime and model combination still needs
+session and physical operator execution qualification. The Intel provider is
+supplied separately.
 
 ### Hardware discovery, selection and execution
 

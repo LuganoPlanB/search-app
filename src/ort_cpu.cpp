@@ -67,9 +67,9 @@ void check_ort(const OrtApi& api, OrtStatus* status, planb_llm_status error) {
 }
 
 OrtPtr<OrtEnv, &OrtApi::ReleaseEnv> make_cpu_environment(const OrtApi& api) {
-    static_assert(ORT_API_VERSION == 22 && std::string_view(ort_runtime_version) == "1.22.1",
+    static_assert(ORT_API_VERSION == 32 && std::string_view(ort_runtime_version) == "1.32.0",
                   "Recheck pre-environment telemetry suppression for a new ONNX Runtime pin.");
-    // The verified 1.22.1 binary ignores the env argument and disables the default platform provider.
+    // The verified 1.32.0 binary ignores the env argument and disables the default platform provider.
     check_ort(api, api.DisableTelemetryEvents(nullptr), PLANB_LLM_PROVIDER_UNAVAILABLE);
     OrtEnv* environment = nullptr;
     check_ort(api, api.CreateEnv(ORT_LOGGING_LEVEL_FATAL, "PlanB", &environment), PLANB_LLM_PROVIDER_UNAVAILABLE);
@@ -139,6 +139,7 @@ OrtModule::OrtModule(const std::filesystem::path& path, std::stop_token stop) {
     if (error)
         throw InferenceError(PLANB_LLM_PROVIDER_UNAVAILABLE);
     verify_file(trusted_path, {"ONNX Runtime", ort_runtime_bytes, ort_runtime_digest}, stop);
+    provider_shared_ = trusted_path.parent_path() / ort_shared_runtime_name;
 
 #ifdef _WIN32
     const auto handle = LoadLibraryExW(trusted_path.c_str(), nullptr,
@@ -160,6 +161,11 @@ OrtModule::OrtModule(const std::filesystem::path& path, std::stop_token stop) {
 
 OrtModule::~OrtModule() {
     free_module(module_);
+}
+
+void OrtModule::verify_provider_support(std::stop_token stop) const {
+    verify_file(provider_shared_, {"ONNX Runtime provider support", ort_shared_runtime_bytes,
+        ort_shared_runtime_digest}, stop);
 }
 
 namespace {
@@ -259,9 +265,11 @@ std::vector<const OrtEpDevice*> register_devices(OrtRuntime& runtime, const Inst
 }
 
 ProviderSetup<Session> try_hardware(OrtRuntime& runtime, const Graph& graph,
-    const std::vector<InstalledLibrary>& libraries, std::stop_token stop, std::atomic_uint32_t& phases) {
+    const std::vector<InstalledLibrary>& libraries, planb_llm_mode mode, std::stop_token stop,
+    std::atomic_uint32_t& phases) {
     ProviderSetup<Session> result;
     auto& info = result.selection.info;
+    info.requested = mode;
     info.reason = PLANB_LLM_NO_INSTALLED_PROVIDER;
     info.phases = PLANB_LLM_PHASE_DISCOVERY;
     phases.store(info.phases, std::memory_order_relaxed);
@@ -273,6 +281,7 @@ ProviderSetup<Session> try_hardware(OrtRuntime& runtime, const Graph& graph,
 #endif
     const auto& api = runtime.api;
     std::vector<DiscoveredDevice> candidates;
+    bool provider_support_verified = false;
     for (const auto& library : libraries) {
         if (stop.stop_requested())
             return result;
@@ -285,6 +294,10 @@ ProviderSetup<Session> try_hardware(OrtRuntime& runtime, const Graph& graph,
         phases.store(info.phases, std::memory_order_relaxed);
         std::vector<const OrtEpDevice*> devices;
         try {
+            if (!provider_support_verified) {
+                runtime.module.verify_provider_support(stop);
+                provider_support_verified = true;
+            }
             devices = register_devices(runtime, library, stop);
         } catch (const InferenceError&) {
             info.reason = PLANB_LLM_PROVIDER_REGISTRATION_FAILED;
@@ -316,8 +329,8 @@ ProviderSetup<Session> try_hardware(OrtRuntime& runtime, const Graph& graph,
                 check_ort(api, api.SessionOptionsAppendExecutionProvider_V2(options.get(),
                     runtime.environment->value.get(), &candidate.ep, 1, nullptr, nullptr, 0),
                     PLANB_LLM_PROVIDER_UNAVAILABLE);
-                // ORT 1.22 lacks graph assignment introspection. Require every
-                // executable node to be supported without CPU EP fallback.
+                // Session input devices do not establish operator placement.
+                // Require every executable node to work without CPU EP fallback.
                 check_ort(api, api.AddSessionConfigEntry(options.get(), "session.disable_cpu_ep_fallback", "1"),
                     PLANB_LLM_PROVIDER_UNAVAILABLE);
                 selected.emplace(make_session(runtime, graph, *options));
@@ -339,12 +352,15 @@ OrtCpuSession::OrtCpuSession(const std::filesystem::path& runtime, const std::fi
 
     // Parse the exact bytes that passed validation, even if the source is replaced.
     auto graph = read_verified_file(model, model_pin, stop);
-    session_ = make_session(*runtime_, graph, *make_session_options(api_));
+    const auto mode = selection_.info.requested;
+    const auto forced = forced_device(mode);
+    if (!forced)
+        session_ = make_session(*runtime_, graph, *make_session_options(api_));
 
     OrtMemoryInfo* memory = nullptr;
     check(api_.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory));
     memory_.reset(memory);
-    if (selection_.info.requested == PLANB_LLM_ONNX_HARDWARE) {
+    if (mode != PLANB_LLM_CPU) {
         selection_.info.reason = PLANB_LLM_NO_INSTALLED_PROVIDER;
         if (!native_hardware_supported) {
             selection_.info.reason = PLANB_LLM_UNSUPPORTED_PLATFORM;
@@ -363,9 +379,9 @@ OrtCpuSession::OrtCpuSession(const std::filesystem::path& runtime, const std::fi
             try {
                 auto hardware = bounded_provider_setup<ProviderSetup<Session>>(hardware_setup_busy, timeout,
                     stop, selection_.info,
-                    [owned = runtime_, graph = std::move(graph), libraries = std::move(libraries)]
+                    [owned = runtime_, graph = std::move(graph), libraries = std::move(libraries), mode]
                     (std::stop_token worker_stop, std::atomic_uint32_t& phases) {
-                        return try_hardware(*owned, graph, libraries, worker_stop, phases);
+                        return try_hardware(*owned, graph, libraries, mode, worker_stop, phases);
                     });
                 if (hardware) {
                     selection_ = std::move(hardware->selection);
@@ -377,8 +393,10 @@ OrtCpuSession::OrtCpuSession(const std::filesystem::path& runtime, const std::fi
             }
         }
     }
-    selection_.info.phases |= PLANB_LLM_PHASE_READY;
     check_stop(stop);
+    if (forced && (!session_ || selection_.info.device != *forced))
+        throw InferenceError(PLANB_LLM_PROVIDER_UNAVAILABLE);
+    selection_.info.phases |= PLANB_LLM_PHASE_READY;
 }
 
 planb_llm_selection OrtCpuSession::selection() const noexcept {

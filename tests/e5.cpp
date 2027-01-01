@@ -92,22 +92,34 @@ void vector_fixture(const Embedder& encoder, const std::filesystem::path& fixtur
     require(cases.size() == 6, "Wrong vector fixture count.");
     const auto rows = inputs(cases);
     const auto vectors = encoder.embed(rows);
-    std::ifstream golden(fixtures / (int8 ? "e5-int8.txt" : "e5-fp32.txt"));
-    double min_cos = 1.0;
-    double max_delta = 0.0;
-    for (size_t i = 0; i < vectors.size(); ++i) {
-        Embedding expected{};
-        for (auto& value : expected)
-            require(static_cast<bool>(golden >> value), "Incomplete golden vector fixture.");
-        min_cos = std::min(min_cos, cosine(vectors[i], expected));
-        for (size_t d = 0; d < expected.size(); ++d) {
-            require(std::isfinite(vectors[i][d]), "Vector contains a nonfinite value.");
-            max_delta = std::max(max_delta, std::abs(static_cast<double>(vectors[i][d]) - expected[d]));
+    const auto compare_reference = [&](const std::filesystem::path& path) {
+        std::ifstream golden(path);
+        double min_cos = 1.0;
+        double max_delta = 0.0;
+        for (const auto& vector : vectors) {
+            Embedding expected{};
+            for (auto& value : expected)
+                require(static_cast<bool>(golden >> value) && std::isfinite(value), "Missing or invalid golden vector fixture.");
+            min_cos = std::min(min_cos, cosine(vector, expected));
+            for (size_t d = 0; d < expected.size(); ++d)
+                max_delta = std::max(max_delta, std::abs(static_cast<double>(vector[d]) - expected[d]));
         }
-        require(std::abs(cosine(vectors[i], vectors[i]) - 1.0) < 1e-5, "Vector is not normalized.");
+        float extra;
+        require(!(golden >> extra) && golden.eof(), "Unexpected golden vector fixture values.");
+        return std::pair{min_cos, max_delta};
+    };
+    for (const auto& vector : vectors) {
+        require(std::ranges::all_of(vector, [](float value) { return std::isfinite(value); }),
+                "Vector contains a nonfinite value.");
+        require(std::abs(cosine(vector, vector) - 1.0) < 1e-5, "Vector is not normalized.");
     }
-    float extra;
-    require(!(golden >> extra) && golden.eof(), "Unexpected golden vector fixture values.");
+    const auto profile = std::string("e5-int8-ort-") + encoder.info().runtime_version + ".txt";
+    const auto [min_cos, max_delta] = compare_reference(fixtures / (int8 ? profile : "e5-fp32.txt"));
+    if (int8) {
+        const auto [legacy_cos, legacy_delta] = compare_reference(fixtures / "e5-int8.txt");
+        std::cout << "Legacy INT8 reference min cosine " << legacy_cos
+                  << ", max element delta " << legacy_delta << '\n';
+    }
     const auto single = encoder.embed(std::span(rows).first(1));
     const auto padding_cos = cosine(vectors.front(), single.front());
     std::cout << "Vector min cosine " << min_cos << ", max element delta " << max_delta
@@ -205,7 +217,7 @@ int run(int argc, const std::filesystem::path* args) {
     const auto& manifest = embedding_manifest(variant);
     const std::string_view signature(info.signature);
     require(std::string_view(info.provider) == "CPUExecutionProvider" &&
-            std::string_view(info.runtime_version) == "1.22.1" && info.model_revision == manifest.revision &&
+            std::string_view(info.runtime_version) == "1.32.0" && info.model_revision == manifest.revision &&
             info.max_tokens == 512 && info.dimensions == 384 &&
             signature.find(manifest.files[0].sha256) != signature.npos &&
             signature.find(manifest.files[1].sha256) != signature.npos &&

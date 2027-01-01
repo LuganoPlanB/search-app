@@ -26,10 +26,12 @@ public:
     OrtModule& operator=(const OrtModule&) = delete;
 
     [[nodiscard]] const OrtApi& api() const noexcept { return *api_; }
+    void verify_provider_support(std::stop_token stop) const;
 
 private:
     void* module_ = nullptr;
     const OrtApi* api_ = nullptr;
+    std::filesystem::path provider_shared_;
 };
 
 struct TokenBatch {

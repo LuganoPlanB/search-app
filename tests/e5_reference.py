@@ -8,6 +8,7 @@ import numpy as np
 import onnxruntime as ort
 
 
+ORT_VERSION = "1.32.0"
 TOKENIZER = "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865"
 PINS = {
     "fp32": ("model.onnx", "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665"),
@@ -58,9 +59,10 @@ def main():
     parser.add_argument("--int8", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if (np.__version__, ort.__version__, spm.__version__) != ("2.2.6", "1.22.1", "0.2.1"):
+    if (np.__version__, ort.__version__, spm.__version__) != ("2.2.6", ORT_VERSION, "0.2.1"):
         raise ValueError("Use the pinned reference versions")
-    args.output.mkdir(parents=True, exist_ok=True)
+    ort.disable_telemetry_events()
+    args.output.mkdir(parents=True)
     fixture_dir = Path(__file__).parent / "fixtures"
     fixture_text = cases(fixture_dir / "e5-text.tsv")
     retrieval = cases(fixture_dir / "e5-retrieval.tsv")
@@ -80,7 +82,8 @@ def main():
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
         session = ort.InferenceSession(str(checked_file(root / "onnx" / graph, digest)), options,
                                        providers=["CPUExecutionProvider"])
-        np.savetxt(args.output / f"e5-{variant}.txt", embeddings(session, tokens), fmt="%.9g")
+        name = f"e5-int8-ort-{ORT_VERSION}.txt" if variant == "int8" else "e5-fp32.txt"
+        np.savetxt(args.output / name, embeddings(session, tokens), fmt="%.9g")
 
         passages = [row for row in retrieval if row[0] == "p"]
         queries = [row for row in retrieval if row[0] == "q"]

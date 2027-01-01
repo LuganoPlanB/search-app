@@ -7,7 +7,7 @@ import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer, __version__ as tokenizer_version
 
-from e5_reference import checked_file
+from e5_reference import ORT_VERSION, checked_file
 
 
 TOKENIZER = "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626"
@@ -33,16 +33,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--cpu-profile", choices=("native", "no-avx"), default="native",
+                        help="Label the CPU profile supplied by the reproduction environment.")
     args = parser.parse_args()
-    if (np.__version__, ort.__version__, tokenizer_version) != ("2.2.6", "1.22.1", "0.21.4"):
+    if (np.__version__, ort.__version__, tokenizer_version) != ("2.2.6", ORT_VERSION, "0.21.4"):
         raise ValueError("Use the pinned reference versions")
+    ort.disable_telemetry_events()
     tokenizer = Tokenizer.from_file(str(checked_file(args.model / "tokenizer.json", TOKENIZER)))
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
     cases = load_cases()
-    args.output.mkdir(parents=True, exist_ok=True)
+    args.output.mkdir(parents=True)
 
     graphs = {}
     for variant, (name, digest) in GRAPHS.items():
@@ -61,7 +64,9 @@ def main():
             rows.append(logits.ravel())
             print(variant, language, "rank", np.argsort(-logits.ravel(), kind="stable").tolist())
         graphs[variant] = np.asarray(rows)
-        np.savetxt(args.output / f"mmarco-{variant}.txt", graphs[variant], fmt="%.9g")
+        suffix = "-no-avx" if args.cpu_profile == "no-avx" else ""
+        name = f"mmarco-int8-ort-{ORT_VERSION}{suffix}.txt" if variant == "int8" else "mmarco-fp32.txt"
+        np.savetxt(args.output / name, graphs[variant], fmt="%.9g")
     print("maximum INT8-versus-FP32 logit difference", np.max(np.abs(graphs["int8"] - graphs["fp32"])))
 
 

@@ -12,11 +12,16 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <thread>
+
+#ifdef _WIN32
+#include <io.h>
+#endif
 
 namespace planb::app {
 namespace {
@@ -315,14 +320,23 @@ planb_llm_mode requested_mode(const Options& options) {
     const auto mode = options.get("--device", "cpu");
     if (mode == "onnx")
         return PLANB_LLM_ONNX_HARDWARE;
+    if (mode == "npu" || mode == "gpu")
+        return mode == "npu" ? PLANB_LLM_ONNX_FORCE_NPU : PLANB_LLM_ONNX_FORCE_GPU;
     if (mode != "cpu")
-        usage("--device expects cpu or onnx");
+        usage("--device expects cpu, onnx, npu or gpu");
     if (!options.providers.empty())
-        usage("--ep requires --device onnx");
+        usage("--ep requires --device onnx, npu or gpu");
     return PLANB_LLM_CPU;
 }
 
-std::string_view mode_name(planb_llm_mode mode) { return mode == PLANB_LLM_ONNX_HARDWARE ? "onnx" : "cpu"; }
+std::string_view mode_name(planb_llm_mode mode) {
+    switch (mode) {
+    case PLANB_LLM_ONNX_HARDWARE: return "onnx";
+    case PLANB_LLM_ONNX_FORCE_NPU: return "npu";
+    case PLANB_LLM_ONNX_FORCE_GPU: return "gpu";
+    default: return "cpu";
+    }
+}
 
 struct Session {
     std::vector<std::string> paths;
@@ -341,6 +355,10 @@ struct Session {
             providers.push_back({paths.back().c_str(), bytes, item[2].c_str()});
         }
         options = {sizeof(options), requested, providers.data(), providers.size(), 0};
+    }
+
+    [[nodiscard]] bool forced() const noexcept {
+        return options.mode == PLANB_LLM_ONNX_FORCE_NPU || options.mode == PLANB_LLM_ONNX_FORCE_GPU;
     }
 };
 
@@ -688,6 +706,8 @@ Result find(const Options& options, const Files& files, Stop& stop) {
     if (offset + limit > (embedding ? PLANB_SEARCH_HYBRID_JOINT_SOURCE_LIMIT : PLANB_SEARCH_HYBRID_LIMIT_MAX))
         usage("Offset plus limit exceeds the search window");
     const Session session(options);
+    if (session.forced() && !reranking)
+        usage("A forced ONNX device in search requires joint reranking");
     const auto timeout = content_run(options, stop).timeout_ms;
     const auto engine = search::engine::open(PLANB_SEARCH_CAP_HYBRID);
     const auto root = open_root(engine, files, stop);
@@ -712,12 +732,12 @@ Result find(const Options& options, const Files& files, Stop& stop) {
             reranker = open_reranker(files, session, *llm_stop);
         } catch (const search::error& error) {
             const auto mapped = failure(error.result());
-            if (mapped.code == 130)
+            if (mapped.code == 130 || session.forced())
                 throw;
             warning = mapped.message;
             ai_open_error = "{\"status\":" + quote(mapped.status) + mapped.fields + "}";
         } catch (const Failure& error) {
-            if (error.code == 130 || error.code == 2)
+            if (error.code == 130 || error.code == 2 || session.forced())
                 throw;
             warning = error.message;
             ai_open_error = "{\"status\":" + quote(error.status) + error.fields + "}";
@@ -1040,7 +1060,26 @@ int run_cli(const std::vector<std::string>& arguments) {
     const auto command = arguments.empty() || arguments.front() == "--help" || arguments.front() == "-h"
         ? std::string("help") : arguments.front();
     Result result;
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> device_reply(nullptr, std::fclose);
     try {
+#ifdef _WIN32
+        if (command == "devices") {
+            // Keep the original stdout for JSON. A timed-out driver can still
+            // write after dispatch returns, so leave native stdout on stderr.
+            const int output = _fileno(stdout);
+            const int saved = _dup(output);
+            if (saved == -1)
+                throw std::runtime_error("Could not preserve device diagnostic stdout");
+            device_reply.reset(_fdopen(saved, "w"));
+            if (!device_reply) {
+                _close(saved);
+                throw std::runtime_error("Could not open device diagnostic stdout");
+            }
+            if (_dup2(_fileno(stderr), output) != 0 ||
+                !SetStdHandle(STD_OUTPUT_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(output))))
+                throw std::runtime_error("Could not route native device output to stderr");
+        }
+#endif
         result = dispatch(command, arguments);
     } catch (const search::error& error) {
         const auto detail = failure(error.result());
@@ -1053,9 +1092,13 @@ int run_cli(const std::vector<std::string>& arguments) {
         std::cerr << "planb-search-app: " << error.what() << '\n';
         result = {{}, "io_or_resource_error", 5};
     }
-    std::cout << "{\"schema_version\":1,\"command\":" << quote(command) <<
-        ",\"status\":" << quote(result.status) << result.fields << "}\n" << std::flush;
-    if (!std::cout) {
+    const auto json = "{\"schema_version\":1,\"command\":" + quote(command) +
+        ",\"status\":" + quote(result.status) + result.fields + "}\n";
+    const bool written = device_reply
+        ? std::fwrite(json.data(), 1, json.size(), device_reply.get()) == json.size() &&
+            std::fflush(device_reply.get()) == 0
+        : static_cast<bool>(std::cout << json << std::flush);
+    if (!written) {
         std::cerr << "planb-search-app: could not write JSON output\n";
         return 5;
     }

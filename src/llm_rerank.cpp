@@ -32,7 +32,8 @@ struct planb_llm_reranker {
           session(runtime, resolved.files[0], manifest.files[0], options, stop),
           signature("planb-mmarco:v1;weights=" + manifest.files[0].sha256 +
                     ";tokenizer=" + manifest.files[1].sha256 +
-                    ";spm=0.2.1;ort=1.22.1;preprocessing=mmarco-xlm-r-pair-v1;output=f32[batch,1];"
+                    ";spm=0.2.1;ort=" + planb::llm::detail::ort_runtime_version +
+                    ";preprocessing=mmarco-xlm-r-pair-v1;output=f32[batch,1];"
                     "semantics=descending-logits") {}
 
     planb::llm::detail::XlmRTokenizer tokenizer;

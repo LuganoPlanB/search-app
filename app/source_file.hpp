@@ -22,7 +22,12 @@ inline std::string_view search_view(planb_search_utf8_view text) {
 
 inline bool same_part(const fs::path& left, const fs::path& right) {
 #ifdef _WIN32
-    return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+    // A drive's root directory can be spelled with either separator.
+    const auto separator = [](const fs::path& part) {
+        return part.native() == L"/" || part.native() == L"\\";
+    };
+    return (separator(left) && separator(right)) ||
+        CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
 #else
     return left == right;
 #endif

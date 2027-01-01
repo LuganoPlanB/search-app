@@ -14,7 +14,7 @@ class Placement(unittest.TestCase):
         self.manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         [self.artifact] = [item for item in self.manifest["artifacts"] if item["tokens"] == self.width]
         self.target = {"architecture": "x64", "device_kind": "NPU", "vendor_id": 0x8086, "device_id": 100,
-                       "driver_version": "1.0", "runtime_version": "1.22.1",
+                       "driver_version": "1.0", "runtime_version": "1.32.0",
                        "provider": "InjectedNPU", "provider_sha256": "f" * 64}
         self.report = {"graph_sha256": self.artifact["sha256"],
                        "weights_sha256": self.manifest["weights"]["sha256"], "target": deepcopy(self.target),

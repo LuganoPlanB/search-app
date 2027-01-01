@@ -9,6 +9,11 @@ client guide](docs/sdk-package.md).
 Build the [PlanB Search CLI](docs/cli.md) against the installed SDK to
 index local documents and run scripted searches.
 
+Use the [offline Windows rehearsal kit](tools/rehearsal/README.md) to
+stage matching candidates and collect qualification evidence.
+Use the [GPU and NPU reservation matrix](tools/rehearsal/physical-session.md)
+to prepare the separate physical comparison and integration session.
+
 `libplanb-llm` verifies shared model files and provides offline CPU embeddings
 and passage reranking. Link C or C++ clients to the installed `PlanB::LLM`
 target. The Linux build requires OpenSSL Crypto development files. Use

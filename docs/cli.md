@@ -99,6 +99,10 @@ manifests. The SDK tries compatible NPU before GPU. The response records the
 selected device, placement, fallback reason and successful-run state.
 `devices` alone loads no model. Add `--embedding auto` or
 `--reranker auto` with `--onnx-runtime PATH` to inspect model sessions.
+For isolated qualification use `--device npu` or `--device gpu` and the
+pinned `--ep` library. The diagnostic modes skip `.AUTO` variants and fail
+when the explicit device cannot admit the model. In `search` this forces
+the reranker only. Its semantic embedding lane remains CPU.
 
 `interpret --date YYYY-MM-DD [--locale en-US] [--timezone UTC] QUERY`
 returns a read-only proposal and predicate preview. Set `--query-model auto`

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 
 #ifndef _WIN32
@@ -25,6 +26,31 @@ void require(bool condition, const char* message) {
     if (!condition)
         throw std::runtime_error(message);
 }
+
+class FixtureRoot {
+public:
+    FixtureRoot() {
+        // Keep the corpus separate from the deeper capture directory on Windows.
+        const auto base = fs::current_path();
+        std::random_device random;
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            path = base / ("f" + std::to_string(random() % 1'000'000));
+            if (fs::create_directory(path))
+                return;
+        }
+        throw std::runtime_error("Could not reserve a short fixture directory");
+    }
+
+    FixtureRoot(const FixtureRoot&) = delete;
+    FixtureRoot& operator=(const FixtureRoot&) = delete;
+
+    ~FixtureRoot() {
+        std::error_code error;
+        fs::remove_all(path, error);
+    }
+
+    fs::path path;
+};
 
 class FixturePicker final : public FolderPicker {
 public:
@@ -169,7 +195,9 @@ void index_journey(const fs::path& folder) {
 }
 
 void keyboard_journey(const fs::path& output, WindowOptions window) {
-    const auto folder = output / "Synthetic project files";
+    const FixtureRoot fixture;
+    const auto folder = fixture.path / "Synthetic project files";
+    window.private_base = fixture.path / "private";
     fixtures(folder);
     auto picker = std::make_unique<FixturePicker>(folder);
     const auto* fixture_picker = picker.get();
@@ -248,14 +276,21 @@ void local_contract(const fs::path& folder, const fs::path& private_base) {
     require(inspect_conditions({{"extension", "pdf"}}).ready,
         "The installed SDK rejected a valid edited filter");
 
-    bool executed = false;
-    const auto launcher = [&](const fs::path&) { executed = true; return true; };
-    require(!open_selected(folder, u"Open this shortcut.lnk", launcher) && !executed,
-        "Shortcut was delivered to the file launcher");
-    require(!open_selected(folder, u"../outside.pdf", launcher) && !executed,
-        "A source outside the selected folder was delivered to the launcher");
-    require(open_selected(folder, u"Harbor plan.pdf", launcher) && executed,
-        "An explicit action on a readable local PDF did not reach the platform boundary");
+    const auto check_launcher = [](const fs::path& root) {
+        bool executed = false;
+        const auto launcher = [&](const fs::path&) { executed = true; return true; };
+        require(!open_selected(root, u"Open this shortcut.lnk", launcher) && !executed,
+            "Shortcut was delivered to the file launcher");
+        require(!open_selected(root, u"../outside.pdf", launcher) && !executed,
+            "A source outside the selected folder was delivered to the launcher");
+        require(open_selected(root, u"Harbor plan.pdf", launcher) && executed,
+            "An explicit action on a readable local PDF did not reach the platform boundary");
+    };
+    auto native_folder = folder;
+    check_launcher(native_folder.make_preferred());
+#ifdef _WIN32
+    check_launcher(fs::path(folder.generic_u8string()));
+#endif
 
     const planb_llm_selection fallback{PLANB_LLM_ONNX_HARDWARE, PLANB_LLM_DEVICE_CPU, 0, 0,
         PLANB_LLM_PLACEMENT_CPU, PLANB_LLM_PLACEMENT_UNKNOWN, PLANB_LLM_NO_INSTALLED_PROVIDER, 0, 0};
@@ -331,8 +366,9 @@ void local_contract(const fs::path& folder, const fs::path& private_base) {
 }
 
 void details_journey(const fs::path& output, WindowOptions window) {
-    const auto folder = output / "Synthetic Harbor Records";
-    window.private_base = output / "private";
+    const FixtureRoot fixture;
+    const auto folder = fixture.path / "Synthetic Harbor Records";
+    window.private_base = fixture.path / "private";
     file(folder / "Harbor survey archive.zip");
     file(folder / "Harbor interview.wav");
     file(folder / "Harbor plan.pdf");
@@ -340,7 +376,7 @@ void details_journey(const fs::path& output, WindowOptions window) {
     file(folder / "Site records" / "Culvert summary.txt");
     file(folder / "Site records" / "Site records overleaf.pdf");
     file(folder / "Open this shortcut.lnk");
-    file(output / "outside.pdf");
+    file(fixture.path / "outside.pdf");
     local_contract(folder, window.private_base);
 
 #ifndef _WIN32

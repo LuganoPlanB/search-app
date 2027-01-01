@@ -19,6 +19,14 @@ struct ProviderDevice {
     std::string name;
 };
 
+inline std::optional<planb_llm_device> forced_device(planb_llm_mode mode) noexcept {
+    if (mode == PLANB_LLM_ONNX_FORCE_NPU)
+        return PLANB_LLM_DEVICE_NPU;
+    if (mode == PLANB_LLM_ONNX_FORCE_GPU)
+        return PLANB_LLM_DEVICE_GPU;
+    return std::nullopt;
+}
+
 struct ProviderSelection {
     planb_llm_selection info{};
     std::string provider = "CPUExecutionProvider";
@@ -40,12 +48,15 @@ template<class Session, class Candidate, class Attempt>
 void select_device(ProviderSetup<Session>& setup, std::span<const Candidate> candidates, Attempt attempt,
                    std::stop_token stop) {
     auto& selection = setup.selection;
+    const auto forced = forced_device(selection.info.requested);
     for (const auto kind : {PLANB_LLM_DEVICE_NPU, PLANB_LLM_DEVICE_GPU}) {
+        if (forced && kind != *forced)
+            continue;
         for (const auto& candidate : candidates) {
             const auto& device = candidate.device;
             if (stop.stop_requested())
                 return;
-            if (device.kind != kind)
+            if (device.kind != kind || (forced && device.name.ends_with(".AUTO")))
                 continue;
             selection.info.phases |= PLANB_LLM_PHASE_GRAPH_SETUP;
             const auto [status, placement] = attempt(candidate, setup.session);
@@ -67,8 +78,7 @@ void select_device(ProviderSetup<Session>& setup, std::span<const Candidate> can
 }
 
 /* The driver can be inside an uninterruptible synchronous ORT call. Keep the
-   attempt and its runtime alive and admit only one hardware setup at a time.
-   The caller already owns an initialized CPU session before waiting here. */
+   attempt and its runtime alive and admit only one hardware setup at a time. */
 template<class Result, class Work>
 std::optional<Result> bounded_provider_setup(std::atomic_flag& busy, std::chrono::milliseconds timeout,
     std::stop_token cancel, planb_llm_selection& selection, Work work) {

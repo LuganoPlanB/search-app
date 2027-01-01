@@ -85,8 +85,11 @@ std::array<float, candidates_per_query> read_logits(std::istream& input) {
 
 void compare(const Reranker& scorer, const std::filesystem::path& fixtures) {
     const auto tests = read_cases(fixtures / "mmarco-pairs.tsv");
-    std::ifstream int8(fixtures / "mmarco-int8.txt");
-    std::ifstream int8_no_avx(fixtures / "mmarco-int8-no-avx.txt");
+    const auto profile = std::string("mmarco-int8-ort-") + scorer.info().runtime_version;
+    std::ifstream int8(fixtures / (profile + ".txt"));
+    std::ifstream int8_no_avx(fixtures / (profile + "-no-avx.txt"));
+    std::ifstream legacy_int8(fixtures / "mmarco-int8.txt");
+    std::ifstream legacy_int8_no_avx(fixtures / "mmarco-int8-no-avx.txt");
     std::ifstream fp32(fixtures / "mmarco-fp32.txt");
     double before_mrr = 0;
     double after_mrr = 0;
@@ -94,12 +97,16 @@ void compare(const Reranker& scorer, const std::filesystem::path& fixtures) {
     double int8_delta = 0;
     double int8_no_avx_delta = 0;
     double fp32_delta = 0;
+    double legacy_int8_delta = 0;
+    double legacy_int8_no_avx_delta = 0;
     size_t first_hits = 0;
     size_t order_matches = 0;
     for (const auto& test : tests) {
         const auto scores = scorer.score(test.query, test.candidates());
         const auto int8_scores = read_logits(int8);
         const auto int8_no_avx_scores = read_logits(int8_no_avx);
+        const auto legacy_int8_scores = read_logits(legacy_int8);
+        const auto legacy_int8_no_avx_scores = read_logits(legacy_int8_no_avx);
         const auto fp32_scores = read_logits(fp32);
         const auto order = ranking(scores);
         const auto reference_order = ranking(fp32_scores);
@@ -107,12 +114,18 @@ void compare(const Reranker& scorer, const std::filesystem::path& fixtures) {
             return 1.0 / (std::ranges::find(sorted, test.relevant) - sorted.begin() + 1);
         };
         require(order == ranking(int8_scores) && order == ranking(int8_no_avx_scores),
-                "INT8 candidate ordering differs from a golden reference.");
+                "INT8 candidate ordering differs from its runtime reference.");
+        require(order == ranking(legacy_int8_scores) && order == ranking(legacy_int8_no_avx_scores),
+                "INT8 candidate ordering differs from a legacy reference.");
         for (size_t i = 0; i < scores.size(); ++i) {
             int8_delta = std::max(int8_delta, std::abs(static_cast<double>(scores[i]) - int8_scores[i]));
             int8_no_avx_delta = std::max(int8_no_avx_delta,
                 std::abs(static_cast<double>(scores[i]) - int8_no_avx_scores[i]));
             fp32_delta = std::max(fp32_delta, std::abs(static_cast<double>(scores[i]) - fp32_scores[i]));
+            legacy_int8_delta = std::max(legacy_int8_delta,
+                std::abs(static_cast<double>(scores[i]) - legacy_int8_scores[i]));
+            legacy_int8_no_avx_delta = std::max(legacy_int8_no_avx_delta,
+                std::abs(static_cast<double>(scores[i]) - legacy_int8_no_avx_scores[i]));
         }
         first_hits += order.front() == test.relevant;
         order_matches += order == reference_order;
@@ -124,8 +137,12 @@ void compare(const Reranker& scorer, const std::filesystem::path& fixtures) {
     }
     std::string extra;
     require(!(int8 >> extra) && int8.eof() && !(int8_no_avx >> extra) && int8_no_avx.eof() &&
+            !(legacy_int8 >> extra) && legacy_int8.eof() &&
+            !(legacy_int8_no_avx >> extra) && legacy_int8_no_avx.eof() &&
             !(fp32 >> extra) && fp32.eof(), "Unexpected golden rows.");
     const auto count = static_cast<double>(tests.size());
+    std::cout << "Legacy INT8 max logit delta native " << legacy_int8_delta
+              << ", no-AVX " << legacy_int8_no_avx_delta << '\n';
     std::cout << "Max logit delta versus native INT8 " << int8_delta << ", no-AVX INT8 " << int8_no_avx_delta
               << ", versus FP32 " << fp32_delta
               << "; FP32 full ordering agreement " << order_matches << '/' << tests.size() << '\n'
@@ -266,7 +283,7 @@ int run(int argc, const std::filesystem::path* args) {
     const auto& manifest = reranking_manifest();
     const std::string_view signature(info.signature);
     require(std::string_view(info.provider) == "CPUExecutionProvider" &&
-            std::string_view(info.runtime_version) == "1.22.1" && info.model_revision == manifest.revision &&
+            std::string_view(info.runtime_version) == "1.32.0" && info.model_revision == manifest.revision &&
             signature.find(manifest.files[0].sha256) != signature.npos &&
             signature.find(manifest.files[1].sha256) != signature.npos &&
             signature.ends_with("preprocessing=mmarco-xlm-r-pair-v1;output=f32[batch,1];semantics=descending-logits") &&

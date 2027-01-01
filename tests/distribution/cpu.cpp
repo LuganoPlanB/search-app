@@ -119,13 +119,13 @@ void exercise(const fs::path& runtime, const fs::path& model) {
     planb_llm_selection selected{};
     check(planb_llm_embedder_selection(embedder.get(), &selected));
     const auto norm = std::inner_product(output.begin(), output.end(), output.begin(), 0.0);
-    if (std::string_view(info.runtime_version) != "1.22.1" || selected.device != PLANB_LLM_DEVICE_CPU ||
+    if (std::string_view(info.runtime_version) != "1.32.0" || selected.device != PLANB_LLM_DEVICE_CPU ||
         selected.placement != PLANB_LLM_PLACEMENT_CPU || !selected.run_succeeded ||
         !std::isfinite(norm) || std::abs(norm - 1.0) > 0.00001)
         throw std::runtime_error("SDK did not produce the expected CPU embedding");
 #ifdef PLANB_TEST_WITH_HOST_ORT
     const ModuleOwner pinned(find_mapped(runtime_file), release_module);
-    verify_mapped(pinned.get(), runtime_file, "1.22.1");
+    verify_mapped(pinned.get(), runtime_file, "1.32.0");
 #endif
     std::cout << "SDK ONNX Runtime " << info.runtime_version << " CPU vector with " << output.size() << " values\n";
 }
