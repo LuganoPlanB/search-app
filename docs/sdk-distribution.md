@@ -1,5 +1,8 @@
 # SDK distribution and compatibility
 
+This guide records the standalone Search SDK shipped in v0.1.0.
+Use that release and its source when reproducing the qualification below.
+
 The [package guide](sdk-package.md) covers compiling and deploying a consumer.
 Use only a matched SDK ZIP, target architecture, configuration and set of
 runtime dependencies. Keep the ZIP SHA-256 sidecar with the artifact and

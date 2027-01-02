@@ -17,7 +17,7 @@ def render(version, installer):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Invalid release version")
     digest = hashlib.sha256(installer.read_bytes()).hexdigest().upper()
-    url = f"https://github.com/LuganoPlanB/search-sdk/releases/download/v{version}/{installer.name}"
+    url = f"https://github.com/LuganoPlanB/search-app/releases/download/v{version}/{installer.name}"
     def header(kind):
         schema = f"https://aka.ms/winget-manifest.{kind}.1.10.0.schema.json"
         return f"# yaml-language-server: $schema={schema}\n\nPackageIdentifier: {IDENTITY}\nPackageVersion: '{version}'\n"

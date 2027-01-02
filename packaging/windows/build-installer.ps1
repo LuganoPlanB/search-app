@@ -11,18 +11,21 @@ $Payload = (Resolve-Path $Payload).Path
 $Output = (New-Item $Output -ItemType Directory -Force).FullName
 $app = Join-Path $Payload 'bin\planb-search-app.exe'
 if ((Get-Item $app).VersionInfo.ProductVersion -ne $Version) { throw 'Application version mismatch' }
-foreach ($name in 'ffssw.dll','planb-search.dll','onnxruntime.dll','onnxruntime_providers_shared.dll') {
+foreach ($name in 'ffssw.dll','onnxruntime.dll','onnxruntime_providers_shared.dll') {
     if (!(Test-Path "$Payload\bin\$name" -PathType Leaf)) { throw "Missing $name" }
 }
+foreach ($notice in 'planb-search\LICENSE','planb-search\NOTICE',
+        'planb-search\libffssw\LICENSE','planb-search\libffssw\NOTICE',
+        'planb-ai-sdk\LICENSE','planb-ai-sdk\NOTICE','planb-ai-sdk\onnxruntime\ThirdPartyNotices.txt') {
+    if (!(Test-Path "$Payload\share\$notice" -PathType Leaf)) { throw "Missing $notice" }
+}
 if (Get-ChildItem $Payload -Recurse -File | Where-Object {
-    ($_.Extension -eq '.exe' -and $_.FullName -ne $app) -or $_.Extension -in '.onnx','.gguf','.pfx','.key'
-}) { throw 'Unexpected executable, model or private material in app stage' }
+    ($_.Extension -eq '.exe' -and $_.FullName -ne $app) -or
+    $_.Extension -in '.onnx','.gguf','.ggml','.safetensors','.bin','.pfx','.key','.lib','.a' -or
+    $_.Name -in 'planb-search.dll','manifest.lock' -or $_.Name -like '*Targets.cmake'
+}) { throw 'Unexpected executable, model, SDK or private material in app stage' }
 $compiler = if ($env:ISCC) { $env:ISCC } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-$archive = Join-Path $Output 'planb-search-sdk-windows-x64.zip'
-$inputs = Join-Path (Split-Path $Payload) 'installer-inputs'
-$digest = python -I "$PSScriptRoot\sdk-inputs.py" $archive $Payload $Version $inputs
-if ($LASTEXITCODE -or $digest -notmatch '^[0-9a-f]{64}$') { throw 'SDK verification failed' }
-& $compiler "/DInputDir=$inputs" "/DSdkHash=$digest" "/DProductVersion=$Version" "/DPayload=$Payload" "/O$Output" "$PSScriptRoot\setup.iss"
+& $compiler "/DProductVersion=$Version" "/DPayload=$Payload" "/O$Output" "$PSScriptRoot\setup.iss"
 if ($LASTEXITCODE) { throw "Inno Setup failed ($LASTEXITCODE)" }
 
 $work = Join-Path ([IO.Path]::GetTempPath()) "planb-msix-$([guid]::NewGuid())"
@@ -53,8 +56,13 @@ try {
     & $make.FullName pack /o /d $work /p $msix
     if ($LASTEXITCODE) { throw 'MSIX build failed' }
     & $make.FullName unpack /o /p $msix /d "$work-unpacked"
-    if ($LASTEXITCODE -or (Get-FileHash "$work-unpacked\bin\planb-search-app.exe").Hash -ne (Get-FileHash $app).Hash) {
-        throw 'MSIX verification failed'
+    if ($LASTEXITCODE) { throw 'MSIX unpack failed' }
+    Get-ChildItem $Payload -Recurse -File | ForEach-Object {
+        $relative = [IO.Path]::GetRelativePath($Payload, $_.FullName)
+        $member = Join-Path "$work-unpacked" $relative
+        if (!(Test-Path $member -PathType Leaf) -or (Get-FileHash $member).Hash -ne (Get-FileHash $_.FullName).Hash) {
+            throw "MSIX payload mismatch: $relative"
+        }
     }
 } finally {
     foreach ($path in $work,"$work-unpacked") {

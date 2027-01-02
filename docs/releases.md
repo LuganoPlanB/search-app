@@ -1,13 +1,16 @@
 # Builds and installation
 
-**Search checks** runs the portable SDK and CLI suites on Ubuntu and
-Windows x64 for pull requests and merge queues. The fast path skips
-model acquisition, desktop builds, packaging and downstream builds.
-Manual Search checks also run the fast profile. At 02:17 UTC the nightly
+**Search checks** runs the portable engine and CLI suites on Ubuntu and
+Windows x64 for pull requests, including forks, and merge queues. The build jobs
+download the versioned public PlanB AI archives without credentials. CMake
+checks the pinned SHA-256 digests before extraction. The fast path skips model
+acquisition, desktop builds and packaging.
+Manual Search checks default to the fast profile. Supply a version to build
+and test Windows and musl packages without publishing. At 02:17 UTC the nightly
 workflow compares main with the previous completed nightly run. It skips
 the full suite when only documentation changed or the tree is unchanged.
-The first nightly checks the existing tree. Full runs add installed consumers, ZIP clients,
-desktop journeys, provider builds, Linux INT8 retrieval and reranking tests,
+The first nightly checks the existing tree. Full runs add desktop journeys,
+Linux INT8 retrieval and reranking tests,
 Windows packaging, and a static x64 Linux build. Release builds retain package and
 installer checks. Models stay in the runner workspace.
 
@@ -19,17 +22,19 @@ The first release is v0.1.0. After that, `ietf-tools/semver-action`
 determines the bump from conventional commits since the last version tag.
 Without a bump the workflow skips packaging and publication.
 
-Once all builds and package checks pass, the workflow publishes a GitHub
-release for the tested commit with packages, sources and SHA256SUMS.
-Manual runs on main follow the same rules. The same files are available
-in the run's `planb-search-release` artifact.
+Once builds and package checks pass, the workflow publishes the tested app
+packages and `SHA256SUMS`. The release also carries source archives for Search,
+libffssw, PlanB AI, the four desktop dependencies, SentencePiece and llama.cpp.
+The installed notices include the bundled ONNX Runtime attribution and the
+AI provenance record. Manual release runs on main follow the same rules.
+The verified files are available in the run's `planb-search-release` artifact.
 
 The release tag carries the version in the URL. For example, the Setup
 asset at v0.1.0 is
-`https://github.com/LuganoPlanB/search-sdk/releases/download/v0.1.0/planb-search-app-windows-x64-setup.exe`.
-Version metadata remains inside the installed product, SDK and manifests.
-Private repository assets need authorized access. The older Windows
-rehearsal kit and ZIP names refer to a frozen evaluation only.
+`https://github.com/LuganoPlanB/search-app/releases/download/v0.1.0/planb-search-app-windows-x64-setup.exe`.
+Version metadata remains inside the installed app and its manifests.
+Published assets are public. The older Windows rehearsal kit and ZIP names
+refer to a frozen evaluation.
 
 ## Windows x64
 
@@ -42,16 +47,17 @@ It creates Start menu and desktop shortcuts for the chosen scope. Leave
 Windows can still display trust warnings for unsigned files.
 Use Installed Apps to uninstall.
 
-Before installing app files, Setup checks every locked file in the exact
-SDK build. It checks an optional `/SDKDIR="C:\path to SDK"` first, then
-`PlanB Search SDK\<version>` under the selected Programs directory.
-A user installation also checks the machine SDK. If none matches, Setup
-uses `planb-search-sdk-windows-x64.zip` beside the installer or downloads
-it from the same release tag. Keep the two files together when using
-private drafts or offline media. Setup verifies the embedded archive hash,
-stages and verifies the SDK, and installs it independently. A conflicting
-folder is preserved and stops installation. The app copies its four pinned
-runtime DLLs from the verified SDK. Removing the app preserves the SDK.
+Setup installs the application, FFSSW, ONNX Runtime, fonts and notices from
+the EXE. Upgrade an existing v0.1.0 installation using the same scope. Setup
+removes the verified v0.1.0 app-local Search DLL after installing the new app.
+An independent SDK installed by v0.1.0 stays in its own directory during
+upgrade and uninstall. Use the existing x64 Microsoft C/C++ runtime on the
+host.
+
+Document indexing uses an externally supplied Windows Recoll bundle. The
+app ships with filename search available and reports unavailable document
+indexing when the Recoll bundle is missing. Transcription uses a separately
+supplied Local AI Transcribe CLI. Model files are supplied separately.
 
 For unattended installs use `/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`.
 For a machine installation from an elevated process, replace `/CURRENTUSER`
@@ -67,14 +73,20 @@ installing. The MSIX deployment service controls its shortcuts and launch.
 Use one installation channel at a time. If signing changes the Setup file,
 regenerate the WinGet manifest and SHA256SUMS from the final bytes.
 
-For local builds, run `bash ci/prepare.sh` from Git Bash in a clean checkout.
-In a command prompt set `VERSION=0.1.0` and run `ci\windows.cmd --full`.
+For local builds, run these commands from Git Bash in a clean checkout.
+
+```sh
+bash ci/prepare.sh
+PLANB_AI_SDK_DIR=build/ai-inputs bash ci/fetch-ai.sh windows-x64
+```
+
+In a command prompt set `PLANB_AI_SDK_DIR=build/ai-inputs` and
+`VERSION=0.1.0`, then run `ci\windows.cmd --package`.
 Use a current Visual Studio C++ installation, Windows SDK, Ninja, Python
 3.11+, PowerShell 7 and Inno Setup 6.7.1 or newer. Set ISCC to the compiler
-path if installed elsewhere. The app CMake target `win-installer` stages
-the installed files and requires the matching SDK ZIP in `build/assets`.
-MSIX is self-contained and does not run the Inno bootstrapper. The Windows SDK ZIP is
-`planb-search-sdk-windows-x64.zip`.
+path if installed elsewhere. The app CMake target `win-installer` builds
+Setup and MSIX from the same staged installation. The CI build writes both
+packages to `build/assets`.
 
 ## Linux x64
 
@@ -82,7 +94,7 @@ MSIX is self-contained and does not run the Inno bootstrapper. The Windows SDK Z
 `planb-search-app-linux-musl-x64.tar.xz` runs without a dynamic loader.
 The external speech helper requires Linux close_range with CLOEXEC and
 UNSHARE support. If unavailable, speech launch fails closed.
-`planb-search-sdk-linux-musl-x64.zip` provides the static archives and
-CMake targets. Use a matching Dyne v4.0.0 compiler and libcrypto as shown
-in [the build script](../ci/musl.sh). This profile excludes desktop and
-optional neural backends. The glibc nightly job exercises the full build.
+Use a matching Dyne v4.0.0 compiler and libcrypto as shown in
+[the build script](../ci/musl.sh). The musl profile ships the CLI with filename
+search and external speech support. The glibc nightly job exercises desktop
+and neural backends.

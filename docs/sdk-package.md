@@ -1,5 +1,8 @@
 # PlanB Search SDK package 0.1
 
+This guide records the standalone Search SDK shipped in v0.1.0.
+Use that release and its source when reproducing the qualification below.
+
 Use the ZIP for your executable's architecture. Extract it into an
 application-controlled directory and keep its relative layout. The package
 root contains the installed headers, libraries, CMake packages, documentation,

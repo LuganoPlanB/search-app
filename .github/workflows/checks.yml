@@ -6,6 +6,11 @@ on:
   pull_request:
   merge_group:
   workflow_dispatch:
+    inputs:
+      version:
+        description: App version for Windows and musl package checks
+        type: string
+        required: false
   workflow_call:
     inputs:
       version:
@@ -13,8 +18,18 @@ on:
         required: false
 permissions:
   contents: read
+env:
+  PLANB_AI_SDK_DIR: build/ai-inputs
 
 jobs:
+  packaging-contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -I ci/test-packaging.py -v
+
   native:
     strategy:
       fail-fast: false
@@ -29,23 +44,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check release contracts
-        run: python -I ci/test-packaging.py -v
+      - name: Fetch pinned PlanB AI inputs
+        shell: bash
+        env:
+          AI_PROFILE: ${{ runner.os == 'Windows' && 'windows-x64' || 'linux-native-x64' }}
+        run: bash ci/fetch-ai.sh "$AI_PROFILE"
       - name: Prepare pinned inventory source
         shell: bash
         run: bash ci/prepare.sh
-      - name: Linux SDK and clients
+      - name: Linux application
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ninja-build libssl-dev g++-14
           options=()
           if [[ "$FULL" == true ]]; then
-            sudo apt-get install -y --no-install-recommends qemu-user libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libgl-dev
+            sudo apt-get install -y --no-install-recommends libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libgl-dev
             options+=(--full)
           fi
           CC=gcc-14 CXX=g++-14 python3 -I ci/build.py --version "$VERSION" "${options[@]}"
-      - name: Windows SDK and clients
+      - name: Windows application
         if: runner.os == 'Windows'
         shell: cmd
         run: call ci\windows.cmd ${{ github.event_name == 'schedule' && '--full' || inputs.version != '' && '--package' || '' }}
@@ -58,6 +76,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (Get-Command winget -ErrorAction SilentlyContinue) {
             winget validate --manifest build/winget
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } else {
+            Write-Warning 'WinGet client unavailable on this runner. Portable manifest checks ran in packaging-contracts.'
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -82,6 +103,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Fetch pinned PlanB AI inputs
+        shell: bash
+        run: bash ci/fetch-ai.sh linux-musl-x64
       - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
         id: dyne
         with:

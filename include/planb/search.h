@@ -7,15 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(_WIN32)
-#if defined(PLANB_SEARCH_BUILDING_DLL)
-#define PLANB_SEARCH_API __declspec(dllexport)
-#else
-#define PLANB_SEARCH_API __declspec(dllimport)
-#endif
-#else
-#define PLANB_SEARCH_API __attribute__((visibility("default")))
-#endif
+#define PLANB_SEARCH_API
 
 #ifdef __cplusplus
 extern "C" {

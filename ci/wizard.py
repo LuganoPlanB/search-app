@@ -43,13 +43,16 @@ def click(wizard, caption):
     raise RuntimeError(f"Missing enabled control {caption}")
 
 
-def main(executable):
+def main(executable, scope):
     def window():
         return ui.FindWindowW("TWizardForm", "Setup - PlanB Search")
 
     if window():
         raise RuntimeError("Close the existing wizard before testing")
-    setup = subprocess.Popen([executable, "/CURRENTUSER", "/SP-", "/NORESTART", "/LOG=interactive.log"])
+    switch = {"user": "/CURRENTUSER", "machine": "/ALLUSERS"}[scope]
+    setup = subprocess.Popen(
+        [executable, switch, "/SP-", "/NORESTART", f"/LOG=interactive-{scope}.log"]
+    )
     deadline = time.monotonic() + 45
     while not (wizard := window()):
         if setup.poll() is not None or time.monotonic() > deadline:
@@ -62,4 +65,4 @@ def main(executable):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    main(Path(sys.argv[1]).resolve(), sys.argv[2] if len(sys.argv) > 2 else "user")

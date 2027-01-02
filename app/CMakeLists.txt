@@ -1,25 +1,10 @@
 # Copyright (C) 2026-2027 Denis Roio, Plan B foundation
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-cmake_minimum_required(VERSION 3.25)
-include(../cmake/version.cmake)
-project(PlanBSearchApp VERSION ${PLANB_VERSION} LANGUAGES CXX)
-
-include(GNUInstallDirs)
-include(CTest)
-find_package(PlanBSearch ${PROJECT_VERSION} EXACT CONFIG REQUIRED)
-file(REAL_PATH "${PlanBSearch_DIR}/../../.." sdk_prefix)
-find_package(PlanBLLM ${PROJECT_VERSION} EXACT CONFIG REQUIRED)
-file(REAL_PATH "${PlanBSearch_DIR}/../PlanBLLM" sdk_llm_dir)
-file(REAL_PATH "${PlanBLLM_DIR}" llm_dir)
-if(NOT llm_dir STREQUAL sdk_llm_dir)
-    message(FATAL_ERROR "Use PlanBSearch and PlanBLLM from the same installed SDK")
-endif()
-
 add_executable(planb-search-app main.cpp cli.cpp)
 target_compile_features(planb-search-app PRIVATE cxx_std_20)
 set_target_properties(planb-search-app PROPERTIES CXX_EXTENSIONS OFF)
-target_link_libraries(planb-search-app PRIVATE PlanB::Search PlanB::LLM Threads::Threads)
+target_link_libraries(planb-search-app PRIVATE PlanB::Search PlanB::AI Threads::Threads)
 option(PLANB_BUILD_DESKTOP "Build the native search workspace" ${WIN32})
 if(PLANB_BUILD_DESKTOP)
     include(desktop/dependencies.cmake)
@@ -31,7 +16,7 @@ if(PLANB_BUILD_DESKTOP)
         desktop/details.cpp desktop/local_config.cpp desktop/providers.cpp)
     target_compile_features(planb-desktop PUBLIC cxx_std_20)
     set_target_properties(planb-desktop PROPERTIES CXX_EXTENSIONS OFF)
-    target_link_libraries(planb-desktop PUBLIC planb-desktop-dependencies planb-gui PlanB::Search PlanB::LLM Threads::Threads)
+    target_link_libraries(planb-desktop PUBLIC planb-desktop-dependencies planb-gui PlanB::Search PlanB::AI Threads::Threads)
     if(WIN32)
         target_link_libraries(planb-desktop PRIVATE shell32)
         target_compile_definitions(planb-desktop PRIVATE NOMINMAX)
@@ -59,37 +44,38 @@ if(WIN32)
     target_sources(planb-search-app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
     add_custom_command(TARGET planb-search-app POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${PlanBSearch_RUNTIME_DLLS} "$<TARGET_FILE_DIR:planb-search-app>"
+            "$<TARGET_FILE:ffssw>" "$<TARGET_FILE_DIR:planb-search-app>"
         VERBATIM)
-    install(FILES ${PlanBSearch_RUNTIME_DLLS} DESTINATION ${CMAKE_INSTALL_BINDIR})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT PLANB_LINUX_STATIC)
     set_target_properties(planb-search-app PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
-    # The search DLL/DSO owns its FFSSW dependency. Keep the SDK SONAME links.
-    get_target_property(sdk_configs PlanB::Search IMPORTED_CONFIGURATIONS)
-    list(GET sdk_configs 0 sdk_config)
-    get_target_property(sdk_search PlanB::Search IMPORTED_LOCATION_${sdk_config})
-    cmake_path(GET sdk_search PARENT_PATH sdk_lib_dir)
-    file(GLOB sdk_dsos "${sdk_lib_dir}/libffssw.so*" "${sdk_lib_dir}/libplanb-search.so*")
-    install(FILES ${sdk_dsos} DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
-install(FILES ../LICENSE ../NOTICE DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
+if(NOT PLANB_LINUX_STATIC)
+    install(TARGETS ffssw RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} NAMELINK_SKIP
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} EXCLUDE_FROM_ALL)
+    if(WIN32)
+        set(runtime_dir "${CMAKE_INSTALL_BINDIR}")
+    else()
+        set(runtime_dir "${CMAKE_INSTALL_LIBDIR}/planb-ai-sdk")
+    endif()
+    install(FILES "${ort_runtime}" "${ort_shared_runtime}" DESTINATION "${runtime_dir}")
+endif()
 install(TARGETS planb-search-app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES ../LICENSE ../NOTICE "${PROJECT_BINARY_DIR}/backend-provenance.txt"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../docs/cli.md"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search-app")
-install(DIRECTORY "${sdk_prefix}/share/planb-search/libffssw"
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
-install(FILES "${sdk_prefix}/share/planb-search/backend-provenance.txt"
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
-install(DIRECTORY "${sdk_prefix}/share/planb-llm"
-    DESTINATION "${CMAKE_INSTALL_DATADIR}" FILES_MATCHING
-    PATTERN "LICENSE" PATTERN "NOTICE" PATTERN "ThirdPartyNotices.txt")
+install(FILES "${PLANB_FFSSW_SOURCE}/LICENSE" "${PLANB_FFSSW_SOURCE}/NOTICE"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search/libffssw")
+install(DIRECTORY "${planb_ai_prefix}/share/planb-ai-sdk"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}")
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(planb-cli-sdk-reference ../tests/cli_sdk_reference.cpp)
     target_compile_features(planb-cli-sdk-reference PRIVATE cxx_std_20)
     set_target_properties(planb-cli-sdk-reference PROPERTIES CXX_EXTENSIONS OFF)
-    target_link_libraries(planb-cli-sdk-reference PRIVATE PlanB::Search PlanB::LLM)
+    target_link_libraries(planb-cli-sdk-reference PRIVATE PlanB::Search PlanB::AI)
     add_dependencies(planb-cli-sdk-reference planb-search-app)
     if(MINGW)
         target_link_options(planb-cli-sdk-reference PRIVATE -municode)
@@ -98,6 +84,9 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     set(cases script-contract cancellation absent-providers parity-portable)
     set(PLANB_CLI_PARITY_ONNX_RUNTIME "" CACHE FILEPATH "Pinned ONNX runtime for CPU client tests")
     set(PLANB_CLI_PARITY_MODEL_DIR "" CACHE PATH "Publisher model directory for CPU client tests")
+    if(NOT WIN32 AND PLANB_CLI_PARITY_MODEL_DIR AND NOT PLANB_CLI_PARITY_ONNX_RUNTIME)
+        set(PLANB_CLI_PARITY_ONNX_RUNTIME "${ort_runtime}")
+    endif()
     if(PLANB_CLI_PARITY_ONNX_RUNTIME AND PLANB_CLI_PARITY_MODEL_DIR)
         list(APPEND cases semantic-exclusions)
     endif()
@@ -172,13 +161,12 @@ endif()
 
 if(WIN32 AND PLANB_BUILD_DESKTOP)
     set(packaging "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/windows")
-    set(stage "${CMAKE_CURRENT_BINARY_DIR}/installer-payload")
+    set(stage "${PROJECT_BINARY_DIR}/installer-payload")
+    set(PLANB_INSTALLER_OUTPUT_DIR "${PROJECT_BINARY_DIR}/assets" CACHE PATH "Windows installer output directory")
     add_custom_target(win-installer
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${stage}"
         COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>" --prefix "${stage}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${sdk_prefix}/bin/onnxruntime.dll" "${sdk_prefix}/bin/onnxruntime_providers_shared.dll" "${stage}/bin"
         COMMAND pwsh -NoProfile -File "${packaging}/build-installer.ps1"
-            -Payload "${stage}" -Output "${CMAKE_CURRENT_BINARY_DIR}/../assets" -Version "${PROJECT_VERSION}"
+            -Payload "${stage}" -Output "${PLANB_INSTALLER_OUTPUT_DIR}" -Version "${PROJECT_VERSION}"
         DEPENDS planb-search-app VERBATIM)
 endif()

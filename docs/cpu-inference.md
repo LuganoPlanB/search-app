@@ -1,28 +1,27 @@
 # Offline CPU inference
 
-`PlanB::LLM` offers a C interface in `planb/llm.h` and a C++20 interface in
+Search uses `PlanB::AI` from the pinned
+[PlanB AI v0.1.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.1.0).
+PlanB AI provides a C interface in `planb/llm.h` and a C++20 interface in
 `planb/llm.hpp`. Applications can create one embedder per model variant and
 reuse it for queries and passages. A cancellation handle may be shared by
 operations to cancel them together. In C++, pass a `std::stop_token`.
 
 ## Build and local model setup
 
-To enable ONNX CPU inference, configure the SDK with both of these local
-archives. CMake checks their SHA-256 digests before extracting them.
+[Build Search](../README.md#build-and-install) with the matching AI release
+archives. The Windows and native Linux x64 AI packages include ONNX Runtime
+1.32.0 and SentencePiece 0.2.1. The Linux musl package provides model storage
+and literal fallback.
 
-| CMake cache entry | Archive | SHA-256 |
-| --- | --- | --- |
-| `PLANB_LLM_ONNXRUNTIME_PACKAGE` | [Microsoft.ML.OnnxRuntime 1.32.0 NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0) | `a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db` |
-| `PLANB_LLM_SENTENCEPIECE_ARCHIVE` | [SentencePiece 0.2.1 PyPI source archive](https://pypi.org/project/sentencepiece/0.2.1/#files) | `8138cec27c2f2282f4a34d9a016e3374cd40e5c6e9cb335063db66a0a3b71fad` |
+Pass the absolute path to the shipped runtime in the
+[CLI](cli.md#search-and-index) or [desktop](desktop.md#local-providers-and-storage).
+Use `bin/onnxruntime.dll` on Windows and `lib/planb-ai-sdk/libonnxruntime.so`
+in a default native Linux install. Keep the companion provider library beside
+the runtime. Third-party notices are under `share/planb-ai-sdk` in the default
+install. For AI build inputs and standalone checks, see the
+[pinned AI inference guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.1.0/docs/cpu-inference.md).
 
-The provider build installs the CPU runtime and its provider support library
-under the Windows `bin` directory
-or Linux `lib/planb-llm` directory, along with third-party notices under
-`share/planb-llm`. Pass the absolute path of that runtime to the embedder. Use a
-trusted installation directory. The runtime binary must match the pinned
-target architecture selected at build time. Both x64 and ARM64 use the same
-portable graphs, with CPU instruction dispatch handled by ONNX Runtime. An SDK
-configured without the two archives reports `PLANB_LLM_PROVIDER_UNAVAILABLE`.
 On x64 the SDK verifies SSSE3, SSE4.1, SSE4.2 and POPCNT before loading the
 runtime. An older x64 CPU gets the same provider-unavailable diagnostic.
 
@@ -65,9 +64,7 @@ third-party components covered by the installed license notices.
 
 ## Experimental direct OpenVINO
 
-For Windows x64, set `PLANB_LLM_OPENVINO_HEADERS` to the local C include
-directory from OpenVINO 2026.5.1 alongside the required ONNX Runtime and
-SentencePiece archives. The SDK builds without an OpenVINO import library.
+The Windows x64 AI release has direct OpenVINO C loader support for 2026.5.1.
 Supply the trusted local `openvino_c.dll` and companion DLLs from the
 verified Local AI Transcribe 3.7.2 x64 release. The SDK checks the exact
 runtime, ONNX frontend, selected device plug-in and pinned companions
@@ -93,7 +90,7 @@ The specified device must match the compiled model's execution-device
 property. Operator placement stays unknown in the SDK report. The API checks
 cancellation before and after synchronous setup and between device requests.
 
-With the semantic SDK, pass the options through
+In the internal Search engine, pass the options through
 `planb_search_semantic_model.session` and give each device a dedicated
 profile directory. Persistent INT8 and FP32 profiles use CPU options or the
 CPU default. The legacy ORT provider trials open through the stand-alone
@@ -148,8 +145,9 @@ automatic NPU, GPU and CPU preference in `PLANB_LLM_ONNX_HARDWARE`.
 
 ## Standard-user Windows startup trace
 
-Run the following on each ordinary Windows architecture as a standard user,
-using the candidate's `windows-sdk` build and local pinned CPU fixtures.
+Run the following from the pinned PlanB AI v0.1.0 source checkout
+as a standard Windows x64 user. Use the AI `windows-sdk` build with
+local pinned CPU fixtures.
 Use the ordinary qualification environment with outbound connectivity
 disabled and any approved trace collector already available to the session.
 
@@ -179,9 +177,9 @@ inference result. It has no OS event coverage on its own.
 
 ## Embeddings and index identity
 
-Rebuild semantic profiles with the 1.32.0 runtime before using them with the
-updated SDK. Their signatures include the runtime version. Keep the matching
-previous package and profiles together for rollback.
+Semantic profile signatures include the runtime version. Rebuild a profile
+when migrating it from an earlier runtime to 1.32.0. Keep the previous runtime
+and matching profiles together for rollback.
 
 Send UTF-8 documents as passages and search terms as queries. The embedder
 prepends `query: ` or `passage: ` and uses SentencePiece with XLM-R vocabulary
@@ -201,20 +199,11 @@ slightly with padding, batch composition and CPU instruction dispatch.
 
 ## Verify local fixtures
 
-Set `PLANB_LLM_E5_INT8_TEST_MODEL` and `PLANB_LLM_E5_FP32_TEST_MODEL` to the
-corresponding local model directories when configuring with `BUILD_TESTING=ON`.
-Run `ctest --test-dir <build> -R '^llm\.(e5|installed)' --no-tests=error
---output-on-failure` to check the token IDs, vectors, retrieval ranking and the
-installed C client. The reference compares original synthetic passages and
-queries without network access. To regenerate the fixtures, run
-`python3 tests/e5_reference.py --fp32 <fp32-model> --int8 <int8-model>
---output <new-output-directory>` with NumPy 2.2.6, ONNX Runtime 1.32.0 and
-SentencePiece 0.2.1. Use the existing pinned original INT8 and FP32 models.
-The generator verifies the graph and tokenizer hashes and disables ORT
-telemetry before creating sessions. It writes the versioned INT8 fixture
-and local token and FP32 diagnostics. The checked-in FP32, retrieval and
-token references still gate acceptance. The legacy INT8 file provides
-compatibility diagnostics. See the [profile provenance](#ort-1320-int8-cpu-reference-provenance).
+Search uses `PLANB_LLM_E5_INT8_TEST_MODEL` and
+`PLANB_LLM_MMARCO_TEST_MODEL` for the optional model-dependent engine checks.
+The [AI inference guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.1.0/docs/cpu-inference.md#verify-local-fixtures)
+documents the AI package's vector and installed-client tests and the fixture
+regeneration commands. See the [profile provenance](#ort-1320-int8-cpu-reference-provenance).
 
 ## Rerank a candidate list
 
@@ -243,8 +232,8 @@ per call and a cancelled call retains the existing session for future requests.
 Provider diagnostics identify the graph, tokenizer, runtime, pair layout and
 output semantics.
 
-Set `PLANB_LLM_MMARCO_TEST_MODEL` to the verified local snapshot for the four
-language fixtures and warm CPU benchmark. The benchmark reports p50/p95 for
+In the AI v0.1.0 source checkout, set `PLANB_LLM_MMARCO_TEST_MODEL` to
+the verified local snapshot for the four language fixtures and warm CPU benchmark. The benchmark reports p50/p95 for
 40 batches of four candidates after four warm-up calls and peak process RSS
 including model load. To regenerate fixture logits, run
 `python3 tests/mmarco_reference.py --model <reference-model> --output <new-output-directory>`
@@ -269,7 +258,7 @@ SDK tests use the separate Microsoft NuGet pin. Both generators use
 explicit CPU sessions with extended graph optimization, two intra-op
 threads and one inter-op thread.
 
-| Runtime-keyed fixture in `tests/fixtures` | SHA-256 |
+| Runtime-keyed fixture in the AI source archive under `tests/fixtures` | SHA-256 |
 |---|---|
 | `e5-int8-ort-1.32.0.txt` | `e51ed9dd83829a2b790e020808fffcf59904d2d885dee29f40ef1e900c9833d4` |
 | `mmarco-int8-ort-1.32.0.txt` | `f2288936ac0d980f3ec470f4b9b336b070e2067f2d25df07bbba52d769ce65f5` |

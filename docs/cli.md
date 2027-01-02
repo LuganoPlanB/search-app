@@ -1,24 +1,19 @@
 # PlanB Search CLI
 
-Configure the app against an installed SDK 0.1 package for the target
-architecture. Select a package with CPU ONNX and BotPsy support for those
-optional features.
-
-For the default Windows build, provide the [desktop build inputs](desktop.md).
-Set `PLANB_BUILD_DESKTOP=OFF` to build a standalone CLI.
+Configure from the repository root with the pinned [build inputs](../README.md).
+Set `PLANB_BUILD_DESKTOP=OFF` for a standalone CLI.
 
 ```sh
-cmake -S app -B build/app -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="/path with spaces/installed sdk"
+cmake -S . -B build/app -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DPLANB_BUILD_DESKTOP=OFF -DPLANB_AI_SDK_DIR=/path/to/ai-assets \
+  -DPLANB_FFSSW_ARCHIVE=/path/to/libffssw-ce215845.tar
 cmake --build build/app
 ctest --test-dir build/app --no-tests=error --output-on-failure
 cmake --install build/app --prefix "/path with spaces/installed app"
 ```
 
-The `installed-sdk` preset in `app/` uses the same standalone build. Use
-`BUILD_TESTING=OFF` when the Python test runner is unavailable. Keep the
-installed executable and SDK runtime files together. Linux exercises the
-portable SDK contracts. Native dispatch follows Jaromil's
+Keep the installed executable and runtime files together. Use
+`BUILD_TESTING=OFF` when the Python test runner is unavailable. Native dispatch follows Jaromil's
 `local-ai-transcribe/native/main.cpp` at revision
 `0bb17942c7c8ae6f6654f4d9cad8f8a788e0ddf0`. Windows supplies wide
 arguments to the shared CLI entry point. Run `--help` for the command inventory.
@@ -32,20 +27,20 @@ printf '%s\n' 'Café 東京' | planb-search-app search --root "$documents" -
 planb-search-app search --root "$documents" --under Reports --extension pdf -- 'quarterly'
 ```
 
-The SDK opens a fresh filename snapshot for each invocation. `index` and
+The search engine opens a fresh filename snapshot for each invocation. `index` and
 `refresh` report its coverage. With `--recoll-bundle DIR --profile DIR`,
-both commands call the SDK's managed content synchronization for that root.
+both commands call the engine's managed content synchronization for that root.
 Use the same root, bundle and profile to search document text. Pass the
 accepted local Plan A runtime bundle for the host architecture. The Recoll
 provider is available on Windows. Use each profile with one watched root.
-Keep profiles outside the watched root, SDK bundle and model caches.
+Keep profiles outside the watched root, the app installation and model caches.
 
 `search` takes literal text. An empty argument lists filename candidates.
 Standard input accepts one UTF-8 query of at most 4,096 bytes and removes
 one final LF or CRLF. Pass `--` before a query beginning with a dash,
 including a literal `-`. Shell quoting preserves spaces and Unicode.
 `--kind`, `--extension`, `--under`, `--modified-from` and
-`--modified-through` narrow the SDK query. Use `file` or `directory`
+`--modified-through` narrow the query. Use `file` or `directory`
 for kind, a final extension without a dot, slash-separated root-relative
 prefixes, and ISO dates.
 
@@ -54,7 +49,7 @@ prefixes, and ISO dates.
 Use the returned `next_offset` for another page of the same query. Each
 invocation opens a new snapshot, so page across an unchanged corpus.
 `window_limited` indicates provider or page-window limits. Result paths are
-relative to the selected root, using the SDK's native separators. Content
+relative to the selected root, using native separators. Content
 rows include a URL and nested member identity. Filename displays replace
 isolated surrogate units with U+FFFD.
 
@@ -62,7 +57,7 @@ isolated surrogate units with U+FFFD.
 
 Each feature is opt-in. `auto` selects its qualified publisher artifact
 from local storage. With `--model-dir DIR` use the following layout.
-Otherwise the SDK checks its verified registry and local Hub cache.
+Otherwise PlanB AI checks its verified registry and local Hub cache.
 
 | Feature | Explicit selection | Entry under `--model-dir` |
 |---|---|---|
@@ -78,27 +73,26 @@ exact local file via `--query-model-file` or `--speech-model-file`.
 An explicit path is authoritative. Acquisition remains a separate operation.
 
 For `--onnx-runtime PATH`, supply the absolute path to the pinned runtime
-library separately. On Windows, use `bin/onnxruntime.dll` from the matching
-combined SDK. The app installation includes the search SDK runtime files.
-Keep ONNX Runtime in its SDK directory.
+library. Use `bin/onnxruntime.dll` in the Windows app or
+`lib/planb-ai-sdk/libonnxruntime.so` in a native Linux app prefix. Keep
+ONNX Runtime next to its companion provider library.
 
 Build a semantic generation with `index` or `refresh` using
 `--embedding auto --onnx-runtime PATH --model-dir DIR --profile DIR`.
-The app walks the SDK inventory and supplies local UTF-8 `.txt` and `.md`
-files to SDK semantic refresh. The response counts other file types and
+The app walks the engine inventory and supplies local UTF-8 `.txt` and `.md`
+files to semantic refresh. The response counts other file types and
 ineligible text files. Limits are 1 MiB per file, 100,000 documents and
 128 MiB source text. The Recoll lane covers extracted PDF, office and nested
 document content. Interrupted or over-limit corpus collection preserves
 the last semantic generation. Access checks suppress stale semantic hits.
 
 Use the same profile, runtime and model directory with
-`search --embedding auto --reranker auto` for joint search. The SDK ranks
+`search --embedding auto --reranker auto` for joint search. The engine ranks
 and merges its filename, Recoll and joint candidates. CPU Auto uses E5 INT8
 and mMARCO INT8. `--device cpu`, `--device auto` and the existing
 `--device onnx` all use those CPU sessions for these model choices.
 
-Experimental profiles on Windows x64 require an SDK built with the
-[direct OpenVINO option](cpu-inference.md), an explicit `--model-dir`, and
+Experimental profiles require the Windows x64 PlanB AI build, an explicit `--model-dir`, and
 either `--device openvino-npu` or `--device openvino-gpu`. Supply
 `--openvino-runtime PATH` pointing to the pinned `openvino_c.dll`.
 Select each experimental model explicitly. For example, index with
@@ -132,24 +126,24 @@ Run `transcript-index --root DIR --profile DIR --input FILE --speech-model auto`
 with `--transcribe-cli PATH --transcribe-version VERSION --transcribe-bytes N
 --transcribe-sha256 HEX` from the approved local Transcribe release manifest.
 Use those four helper identity options with `capabilities` to verify its
-compatibility without opening media. The installed search SDK verifies,
+compatibility without opening media. The search engine verifies,
 runs and cancels that offline CPU CLI.
 `transcript-search --root DIR --profile DIR --limit N QUERY` finds cues
 with source path, start and end milliseconds. The transcript store has its
-own SDK directory in the private application profile.
+own directory in the private application profile.
 
 ## JSON, cancellation and status
 
 Each invocation emits one UTF-8 JSON object on stdout with
 `schema_version: 1`, `command`, `status` and command-specific fields.
-Numeric SDK status, provider health and device reason values follow the
-installed SDK headers. Empty search results use `hits: []`. Partial
+Numeric engine status, provider health and device reason values follow the
+[internal ABI](search-api.md). Empty search results use `hits: []`. Partial
 searches retain available hits and report provider health. Text diagnostics
 go to stderr.
 
 Send Ctrl+C or create the file named by `--cancel-file PATH`. POSIX SIGTERM
 requests the same cancellation. The app forwards cancellation and waits for
-active SDK work. Remove the sentinel before restarting. A cancelled Recoll
+active engine work. Remove the sentinel before restarting. A cancelled Recoll
 refresh can retain committed batches. Run `refresh` again to reconcile.
 
 | Exit | Meaning |
@@ -158,7 +152,7 @@ refresh can retain committed batches. Run `refresh` again to reconcile.
 | 2 | Invalid argument |
 | 3 | Requested provider, model or index unavailable |
 | 4 | Partial coverage or a requested search lane failed |
-| 5 | SDK, I/O, timeout, busy, integrity or resource error |
+| 5 | Engine, I/O, timeout, busy, integrity or resource error |
 | 130 | Cancelled |
 
 ## Reopen or migrate a profile
@@ -166,8 +160,7 @@ refresh can retain committed batches. Run `refresh` again to reconcile.
 Pass the same watched root, private profile and Recoll bundle to each
 invocation. Run `refresh` after adding, changing, renaming or deleting
 documents. Keep the same ONNX runtime and model directory when refreshing
-an existing semantic generation. Query the refreshed profile from either
-the CLI or an installed SDK client.
+an existing semantic generation. Query the refreshed profile with `search`.
 
 `content.commits` counts successful Recoll batches over the lifetime of
 the managed profile. Compare it with the previous response to detect batch
@@ -187,13 +180,13 @@ Use the `url` and `member` fields together to identify a nested Recoll hit.
 An archive's root-relative path identifies its outer file. Match schema
 version and exit code before consuming search output in a script.
 
-## Installed client parity
+## CLI and engine parity
 
 The portable `cli.parity-portable` test runs the CLI and an independent
-installed-SDK client against the Reports/Drafts example corpus. On Windows,
+client linked to the internal engine against the Reports/Drafts example corpus. On Windows,
 configure `PLANB_CLI_PARITY_RECOLL_BUNDLE` to add `cli.parity-recoll`.
 Also configure `PLANB_CLI_PARITY_ONNX_RUNTIME` and
-`PLANB_CLI_PARITY_MODEL_DIR` with the combined SDK runtime and verified
+`PLANB_CLI_PARITY_MODEL_DIR` with the pinned ONNX runtime and verified
 E5 INT8 and mMARCO INT8 files to add `cli.parity-cpu`.
 
 ```sh
@@ -201,5 +194,5 @@ ctest --test-dir build/app --no-tests=error --output-on-failure -R '^cli\.parity
 ```
 
 Each journey uses its own profile. The native journeys check nested identities,
-exclusions and updates after reopening the shared SDK stores. The CPU
+exclusions and updates after reopening the shared engine stores. The CPU
 journey also checks resumed joint ranking and reuse of unchanged embeddings.

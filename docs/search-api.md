@@ -1,6 +1,7 @@
-# Search ABI 1
+# Internal Search ABI 1
 
-The public header is `<planb/search.h>`. The ABI uses opaque handles, fixed
+The CLI and desktop use the private `PlanB::Search` target from the app build.
+Its C boundary is declared in `<planb/search.h>` and uses opaque handles, fixed
 status and capability codes, and versioned structures on supported 64-bit
 targets. Check `planb_search_get_abi_version()` against the header version.
 Pass the same version in `planb_search_engine_options.abi_version`. Engine
@@ -19,13 +20,13 @@ calling process's permissions. See the backend notices for its provenance.
   reads or writes its defined prefix and leaves trailing bytes alone.
   Successful capability reads set the size to the prefix actually written.
   Initialize reserved fields to zero.
-- Compare `status.code` to the SDK constants. A nonzero provider `domain`
+- Compare `status.code` to the engine constants. A nonzero provider `domain`
   identifies the origin of the diagnostic `detail`. The detail is for logging
-  and is independent of the SDK result code. ABI mismatch and unavailable
-  required capabilities have distinct codes. C++ exceptions inside SDK
+  and is independent of the engine result code. ABI mismatch and unavailable
+  required capabilities have distinct codes. C++ exceptions inside engine
   operations are translated to status codes at the C boundary.
 - The caller owns every input buffer and any output storage it supplies.
-  Input arrays need only remain valid during their call. The SDK owns the
+  Input arrays need only remain valid during their call. The engine owns the
   resources behind returned handles. Release each with its named release
   function exactly once. Release functions accept null. Errors from open
   clear the output handle when one was supplied. `PARTIAL` is a usable folder
@@ -36,10 +37,10 @@ calling process's permissions. See the backend notices for its provenance.
 
 ## Names and paths
 
-The SDK uses platform-native UTF-16 code units for filename and path transport.
+The engine uses platform-native UTF-16 code units for filename and path transport.
 Lengths are in units and omit the terminator. Windows folder roots are absolute
 local drive paths. Windows preserves its native code units, including unpaired
-surrogates. Linux is a portable SDK test target and uses libffssw's reversible
+surrogates. Linux is a portable engine test target and uses libffssw's reversible
 UTF-16 representation. Valid UTF-8 bytes map to ordinary UTF-16. An undecodable
 byte in `80`–`FF` maps to the isolated code unit `DC80`–`DCFF`. Valid surrogate
 pairs take precedence. Embedded NUL is invalid on both targets.
@@ -62,7 +63,7 @@ rules on Windows and ASCII-only folding on the Linux scaffold.
 - Read with `planb_search_query_next()` and at most
   `PLANB_SEARCH_PAGE_MAX` hit slots. Results are ordered by raw UTF-16
   basename, then the backend occurrence ID. A successful empty page means
-  exhaustion. The SDK borrows the hit buffer for the call and does not
+  exhaustion. The engine borrows the hit buffer for the call and does not
   deliver a partial page on error.
 - Get the query's immutable snapshot information with
   `planb_search_query_get_info()`. Compare its process-local root ID and
@@ -81,7 +82,7 @@ rules on Windows and ASCII-only folding on the Linux scaffold.
 The header `<planb/search.hpp>` provides move-only `engine`, `root` and
 `query` owners in `planb::search`. The wrapper exposes the original C
 handles with `get()` for interoperation. Operations throw
-`planb::search::error` on SDK failure and retain the original status in
+`planb::search::error` on engine failure and retain the original status in
 `result()`. A partially covered root remains usable and reports `partial()`.
 `query::next()` returns a span into the caller's hit buffer, and
 `query::name()` and `query::path()` return owning UTF-16 strings.
@@ -122,7 +123,7 @@ Extract it to a trusted application-controlled location. Optional Plan A overlay
 can be extracted there too. Keep each profile in a dedicated directory under
 the current user's private application data directory. Pass both absolute paths
 as native UTF-16 to `planb_search_content_open`. The profile must be outside
-the bundle and should be empty when first opened. The SDK creates the
+the bundle and should be empty when first opened. The engine creates the
 configuration, private environment directories and index location there. Close
 the handle before moving or deleting a profile. Its handle is exclusive to that
 directory across processes.
@@ -138,7 +139,7 @@ Run `planb_search_content_probe` to obtain the bundle's schema-1 capability JSON
 including per-pack availability, format state and probe diagnostics. Optional
 pack absence appears in the report. Release the report when finished, including
 when a provider error includes one. Set a deadline of 1–300000 ms for each
-child run and optionally pass a cancellation callback. The SDK starts the
+child run and optionally pass a cancellation callback. The engine starts the
 child directly, restricts its environment and bounds process output. A timeout
 or cancellation terminates the child and its job. A concurrent operation on
 the same handle returns `BUSY`. Cancellation callbacks must avoid calling back
@@ -158,7 +159,7 @@ bound to that folder and its filesystem identity. Keep the profile and
 Recoll bundle outside the indexed folder. Only sync writes are admitted
 after binding. ffssw supplies a bounded inventory of physical occurrences
 without requiring elevation. Recoll receives targeted `-i` and `-e` batches.
-The SDK retains independent paths for hard-link occurrences and uses each
+The engine retains independent paths for hard-link occurrences and uses each
 source's volume ID, file ID, size, last write and change times to skip
 unchanged extraction.
 
@@ -168,14 +169,14 @@ ODS, ODT, PDF, PPTX, RTF, TXT, XLSX, XML and ZIP. A format can still require
 an optional Recoll overlay. Dot-prefixed, hidden and system descendants,
 reparse points and indirect paths are excluded. The same source admission
 checks apply during extraction and to the outer file of each returned hit.
-The SDK excludes absent, unreadable and changed source versions from pages
+The engine excludes absent, unreadable and changed source versions from pages
 until the applicable successful index update. The offset and page limit
 apply to the remaining hits.
 
 Set `planb_search_content_sync_info.size` before calling. The processed
 generation advances after a complete inventory is applied. The index commit
 counter advances for completed provider batches. Per-call counts distinguish
-source inspections, actual SDK fingerprint reads (files and bytes), occurrences
+source inspections, actual engine fingerprint reads (files and bytes), occurrences
 submitted for Recoll extraction, and removals. The fingerprint counters exclude
 Recoll's own reads. An ordinary unchanged pass reads no source bytes and
 submits no Recoll work. Scheduled maintenance, an explicit maintenance request,
@@ -184,7 +185,7 @@ fingerprint reads. A matching fingerprint on an otherwise unchanged source
 avoids extraction during those checks.
 An incomplete inventory can update covered paths and retains index records
 for unconfirmed absences. A provider batch can commit partially before an
-error. The SDK records the pending versions before invoking Recoll and retains
+error. The engine records the pending versions before invoking Recoll and retains
 failed or interrupted work for the next sync. Targeted Recoll commands do not
 rebuild stemming or spelling dictionaries. Managed literal queries use the
 existing non-stemming mode.
@@ -204,13 +205,13 @@ checks the current source path and permissions.
 Use the V2 sync options and info sizes to select recovery behavior and
 receive recovery flags. `PLANB_SEARCH_CONTENT_SYNC_JOURNAL` opts into ffssw
 NTFS journal observation when the host grants volume access. ffssw retains
-the volume snapshot across calls and reports journal gaps. The SDK limits
+the volume snapshot across calls and reports journal gaps. The engine limits
 all content operations to the selected folder and uses an ordinary ffssw
 folder inventory when the live source is unavailable. It never requests
 elevation or changes the journal. Ordinary folder passes use live source
 identity and timestamps to detect changes. The first complete generation
 after an offline or partial inventory, detected journal gaps, and every
-32nd complete generation revalidate source fingerprints. The SDK also
+32nd complete generation revalidate source fingerprints. The engine also
 validates live write hints when the source's ordinary metadata matches.
 Identical validated sources need no Recoll extraction.
 
@@ -235,7 +236,7 @@ An empty `ipath` represents the outer file. `mime_type` describes the hit
 itself. Title, filename and passage can be empty. Passages are plain UTF-8 text
 with display control characters neutralized. Pass strings to the host's text
 rendering API. Request a page or line location when supported by the format.
-The SDK reports `LOCATION_UNKNOWN` with zero if Recoll supplies no positive
+The engine reports `LOCATION_UNKNOWN` with zero if Recoll supplies no positive
 location number. Positive locations are Recoll's passage coordinates.
 Recoll may assemble a passage from text across a page boundary. Use the
 reported page as a navigation hint when displaying such passages.
@@ -253,7 +254,7 @@ uses one generation per root opening. The canonical absolute path and
 comparable source identity identify an occurrence across overlapping roots.
 The pinned Windows folder provider uses volume and file IDs. The pinned
 Linux folder provider supplies scan-local namespaces, so the cross-root
-comparison at the same path uses its inode component. The SDK retains the
+comparison at the same path uses its inode component. The engine retains the
 whole identity with the selected snapshot.
 The row retains the lowest root ID that supplied the occurrence and its
 generation and reversible root-relative path. Hard links share a source
@@ -263,7 +264,7 @@ internal path within the resolved physical occurrence for a nested hit. A nested
 row and navigation target.
 
 Each adapter contributes its best one-based rank for an occurrence. Duplicate
-hits from one adapter add no extra weight. The SDK sums reciprocal ranks
+hits from one adapter add no extra weight. The engine sums reciprocal ranks
 using integer floor division of 1,000,000,000 by 60 plus the source rank.
 It sorts literal whole-basename matches from the filename source first, then
 by decreasing fused score and increasing occurrence key. Case-insensitive
@@ -276,7 +277,7 @@ Open `planb_search_hybrid_query` with a caller-provided nonzero query ID,
 one to eight pinned roots, and filename options. Assign a new ID when the
 input changes. For Recoll results, attach the content profile to its root
 entry and supply separate content query options, with the offset and limit
-set to zero. Set a content budget from 1 to 300,000 milliseconds. The SDK
+set to zero. Set a content budget from 1 to 300,000 milliseconds. The engine
 copies option text and pins the folder snapshots. Root and engine handles
 can close once the query opens. Keep content profiles open until release.
 Closing engine admission prevents subsequent opens on its root handles.
@@ -320,13 +321,13 @@ The installed Search library contains the adapter. Existing deterministic
 calls also work in builds compiled without the optional CPU runtime.
 
 Give each profile its own dedicated directory under a trusted, current-user
-private application data directory. The SDK creates the semantic directory
+private application data directory. The engine creates the semantic directory
 with a protected owner-only Windows DACL or POSIX mode 0700 and checks it on
 every open. The directory must already have an existing trusted parent. An
 exclusive process lock prevents two handles from opening the same profile.
 Keep the access callback and its context valid through all index calls. Apply
 the current selected-root access, authorization, file-type, exclusion and
-revision policy in it. The SDK independently opens the physical file for
+revision policy in it. The engine independently opens the physical file for
 reading and checks that it is regular. An application's allow rules are checked
 before extraction, before commit, during search and when an individual hit is
 read. A result becomes inaccessible on index release or snapshot replacement.
@@ -355,7 +356,7 @@ product and is meaningful only within the committed model generation.
 Equal scores are ordered by source, member and byte offset. Resolve the
 returned source and byte range against the same extraction revision.
 
-The v1 store is an SDK-owned exact flat snapshot. It needs no additional
+The v1 store is an engine-owned exact flat snapshot. It needs no additional
 third-party vector-store dependency, license or redistribution approval.
 Full exact scanning avoids approximate recall loss and uses bounded
 additional query memory. Approximate graph indexing would add graph memory,
@@ -368,7 +369,7 @@ all three independent brute-force neighbors. Focused test output also reports
 process peak RSS with the actual inference model loaded. Dataset-scale quality
 and latency are measured separately with the retrieval evaluation.
 
-For unchanged revisions under an identical provider signature, the SDK reuses
+For unchanged revisions under an identical provider signature, the engine reuses
 the vectors and only reads text for new or changed versions. A model change
 builds the whole candidate on the worker with no incompatible-vector reuse.
 Readers keep using the committed generation until the staged file has been
@@ -384,7 +385,7 @@ the semantic snapshot and old result handles stop returning passages. Keep
 the model registry and Recoll profile separate so they can be managed
 independently. Use `planb_search_semantic_purge_directory` on a closed profile
 to remove its active and staging files without loading a model or reading the
-snapshot. The SDK verifies the private directory and existing lock marker and
+snapshot. The engine verifies the private directory and existing lock marker and
 returns BUSY if a handle still holds the profile. A missing directory is a
 successful no-op. Filesystem-level secure erasure depends on the storage device.
 
@@ -436,13 +437,13 @@ Dates take `YYYY-MM-DD` or, with an explicit date order, `DD/MM/YYYY` or
 the prepared conditions with its existing restrictions. Unsupported fields,
 invalid values and conflicting conditions prevent execution. A proposed
 condition with a missing value also prevents execution. An empty proposal
-can explicitly fall back to the original literal query. The SDK requires
+can explicitly fall back to the original literal query. The engine requires
 the exact same literal in the existing filename and optional literal content
 query, preserves the existing filters and roots, and starts no AI work.
 Raw Recoll syntax keeps its existing query restrictions and disables joint
 semantic admission.
 
-The SDK validates the complete effective filename query before starting
+The engine validates the complete effective filename query before starting
 providers for predicate, joint, and AI entry points. Structured predicates
 charge only admitted filename and lexical hits against the per-source result
 limit. A typed query inspects up to 4,096 filename candidates per ordinary or
@@ -476,22 +477,23 @@ handles are released. Opening or querying a profile does not launch Transcribe.
 Call `planb_search_media_transcribe` on a worker with the source path and
 revision from discovery and the approved executable identity. The access
 callback must check that the source version is still current and eligible.
-The SDK also checks OS read access and the file identity and change metadata.
+The engine also checks OS read access and the file identity and change metadata.
 The job resolves the selected pinned multilingual Whisper GGML file from the
 shared PlanB model registry and Hugging Face cache, or verifies an explicit
-local model path. A cache miss requires a local remedy. The SDK runs one
+local model path. A cache miss requires a local remedy. The engine runs one
 offline CPU process with one absolute input, SRT output, closed stdin and a
 private output directory. Output diagnostics stay bounded within the job.
 Separate jobs use separate directories even when their source names match.
-The SDK releases each directory when the job returns.
+The engine releases each directory when the job returns.
 
 The private index atomically publishes a validated SRT document after the
 helper exits successfully. Interrupted checkpoints, malformed timestamps and
-failed or cancelled runs publish no cues. The SDK uses a cooperative
+failed or cancelled runs publish no cues. The engine uses a cooperative
 interrupt on Linux and terminates the private process job on Windows when it
-cancels. Link `PlanB::LLM` if creating a cancellation token with
-`planb_llm_cancel_create`. The process timeout covers the helper after local
-verification. Changes during a job block publication.
+cancels. This path uses `planb_llm_cancel_create` from the pinned
+[PlanB AI dependency](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.1.0).
+The process timeout covers the helper after local verification. Changes during
+a job block publication.
 
 Query the saved index with `planb_search_media_query` using an exact UTF-8
 substring with ASCII case folding. Each result includes the absolute source
@@ -499,7 +501,7 @@ path, its revision, cue text and start and end milliseconds. Existing
 result handles recheck access and current index membership when a hit is
 read. On media removal, pass its discovery path to
 `planb_search_media_index_remove` to remove its cues and invalidate an
-in-flight publication. The private snapshot survives SDK close and reopen and
+in-flight publication. The private snapshot survives engine close and reopen and
 has a 32 MiB logical size limit, with up to 2 MiB of SRT for a source.
 
 ### Production verification
@@ -508,27 +510,23 @@ The ordinary tests use a model-free CLI fixture. For an explicitly authorized
 production check, use a separately supplied approved executable and its
 release version, byte count and SHA-256 from trusted provenance. Use the
 published pinned Tiny or Turbo GGML weights and a locally installed FFmpeg
-with the `flite` filter. Keep all commands and output outside the Local AI
-Transcribe checkout. On Windows, put the installed SDK runtime DLL directory
-on the loader search path.
-
-Install the SDK to a test prefix. Configure this repository's
-`tests/installed` consumer project with `-DPLANB_TEST_PREFIX=<prefix>` and
-build the `installed_media_production` target. Use an empty disposable
-directory with separate `media` and `profile` paths. Run the following with
-absolute paths and the approved artifact identity. No model is downloaded.
+with the `flite` filter. Keep media and a separate profile directory in
+disposable scratch storage. Run the installed app with the approved helper
+identity and local model file.
 
 ```sh
 ffmpeg -f lavfi -i "flite=text='The garden gate is open. Please return to the garden.':voice=slt" \
   -ar 16000 -ac 1 -c:a pcm_s16le "/absolute/scratch/media/garden speech.wav"
-/absolute/consumer/installed_media_production "/absolute/approved/local-ai-transcribe" \
-  RELEASE_VERSION BYTE_COUNT SHA256 "/absolute/weights/ggml-tiny.bin" tiny \
-  "/absolute/scratch/media/garden speech.wav" "/absolute/scratch/profile"
+planb-search-app transcript-index --root /absolute/scratch/media --profile /absolute/scratch/profile \
+  --input "/absolute/scratch/media/garden speech.wav" \
+  --transcribe-cli /absolute/approved/local-ai-transcribe --transcribe-version RELEASE_VERSION \
+  --transcribe-bytes BYTE_COUNT --transcribe-sha256 SHA256 \
+  --speech-model whisper-tiny --speech-model-file /absolute/weights/ggml-tiny.bin
+planb-search-app transcript-search --root /absolute/scratch/media --profile /absolute/scratch/profile -- garden
 ```
 
-The consumer checks the executable capability, indexes the synthetic source,
-reopens the profile and searches for “garden.” It checks the source and cue
-times, removes the source and verifies its previous result is invalidated.
-Record the executable, model, input and SDK artifact digests, host architecture,
-command, exit code and observed timestamps. If the Tiny tier fails the quality
-check, repeat with the approved Turbo tier and retain both results.
+Check the source path and cue times in the returned JSON. Record the app,
+helper, model and input digests, host architecture, command, exit code and
+observed timestamps. If the Tiny tier fails the quality check, repeat with
+the approved Turbo tier and retain both results. The model-free integration
+tests also cover cancellation and invalidation.

@@ -69,9 +69,12 @@ jobs:
           path: dist
       - name: Check release payload and include corresponding project sources
         run: |
-          git archive --prefix=search-sdk/ -o dist/planb-search-source.tar.gz HEAD
+          git archive --prefix=search-app/ -o dist/planb-search-source.tar.gz HEAD
           bash ci/prepare.sh
           gzip -n -c build/ffssw.tar > dist/libffssw-source.tar.gz
+          PLANB_AI_SDK_DIR=dist bash ci/fetch-ai.sh sources
+          cmake -DSOURCE_DIR="$PWD/build/desktop-sources" \
+            -DOUTPUT_ARCHIVE="$PWD/dist/planb-search-desktop-sources.tar.gz" -P ci/desktop-sources.cmake
           python3 -I ci/verify-release.py "$VERSION"
           (cd dist && sha256sum -- * > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

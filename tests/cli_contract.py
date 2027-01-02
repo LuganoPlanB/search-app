@@ -1,7 +1,7 @@
 # Copyright (C) 2026-2027 Denis Roio, Plan B foundation
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Exercise a relocated app against the runtime from the installed SDK."""
+"""Exercise a relocated app with its staged runtime."""
 
 import argparse
 from io import BytesIO
@@ -401,6 +401,10 @@ def main():
         shutil.move(staged, installed)
         notices = installed / args.datadir / "planb-search" / "libffssw"
         assert (notices / "LICENSE").is_file() and (notices / "NOTICE").is_file(), notices
+        ai_notices = installed / args.datadir / "planb-ai-sdk"
+        assert (ai_notices / "LICENSE").is_file() and (ai_notices / "NOTICE").is_file(), ai_notices
+        assert not (installed / "include").exists(), installed
+        assert not list(installed.rglob("*Targets.cmake")), installed
         fixture = Fixture(base, installed / args.bindir / args.exe)
         if args.case.startswith("parity-"):
             parity(fixture, args)

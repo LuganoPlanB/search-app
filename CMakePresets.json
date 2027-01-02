@@ -2,7 +2,7 @@
   "version": 6,
   "configurePresets": [
     {
-      "name": "sdk-base",
+      "name": "app-base",
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
@@ -14,18 +14,18 @@
     },
     {
       "name": "linux-portable",
-      "inherits": "sdk-base",
+      "inherits": "app-base",
       "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
     },
     {
-      "name": "windows-sdk",
-      "inherits": "sdk-base",
+      "name": "windows-app",
+      "inherits": "app-base",
       "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
     }
   ],
   "buildPresets": [
     {"name": "linux-portable", "configurePreset": "linux-portable"},
-    {"name": "windows-sdk", "configurePreset": "windows-sdk"}
+    {"name": "windows-app", "configurePreset": "windows-app"}
   ],
   "testPresets": [
     {
@@ -35,8 +35,8 @@
       "execution": {"noTestsAction": "error"}
     },
     {
-      "name": "windows-sdk",
-      "configurePreset": "windows-sdk",
+      "name": "windows-app",
+      "configurePreset": "windows-app",
       "output": {"outputOnFailure": true},
       "execution": {"noTestsAction": "error"}
     }

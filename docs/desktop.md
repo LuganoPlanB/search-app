@@ -24,7 +24,7 @@ shortcuts and paths outside the selected folder are blocked.
 
 Open **Filters** or press `Ctrl+Shift+F`. Enter filters directly or submit a
 request using **Preview filters** or `Ctrl+P` with CPU-only BotPsy enabled. Review the
-proposed values, edit them and apply. Applying runs a read-only SDK search
+proposed values, edit them and apply. Applying runs a read-only search
 against the selected folder. Missing models or a blocked proposal preserve
 literal search. The desktop uses `en-US` query interpretation and the current
 UTC date. Transcript searches match literal text and the basic file/extension
@@ -37,7 +37,7 @@ Open **Settings** or press `Ctrl+,`. Select **CPU** or **Hardware accelerated
 settings file is updated only by **Apply settings**. Auto uses the qualified
 pinned model for that feature. Explicit model files and directories must be
 publisher artifacts already available locally. A blank model path uses the
-SDK's verified registry and hub cache. The app makes no model downloads.
+verified PlanB AI registry and Hub cache. The app makes no model downloads.
 
 Provide a local Recoll bundle for document indexing and the pinned local ONNX
 Runtime for E5 INT8 embedding and mMARCO INT8 reranking. Auto uses the CPU
@@ -45,8 +45,7 @@ for these two models in either device mode. In **Hardware accelerated (ONNX)**,
 choose **OpenVINO NPU** or **OpenVINO GPU**, then select **E5 FP16
 (experimental)** or **mMARCO float (experimental)** for the feature to try.
 Supply the matching publisher directories and pinned OpenVINO library
-under **Local paths and providers**. These profiles require the optional
-Windows x64 SDK build, and the CPU, NPU and GPU embedding stores are
+under **Local paths and providers**. These profiles require the Windows x64 PlanB AI build, and the CPU, NPU and GPU embedding stores are
 independent. The settings rows distinguish a compiled session from a
 completed run and report failures for the selected profile.
 Joint search uses both E5 and mMARCO. The filename snapshot remains
@@ -54,7 +53,7 @@ searchable while optional providers and indexes are being prepared.
 
 Transcription is off by default. Choose a Whisper pack and provide a trusted
 local Transcribe CLI path, release version, byte count and SHA-256. Deliberately
-choose **Index transcript** in a media preview to start one job. The SDK
+choose **Index transcript** in a media preview to start one job. The engine
 verifies and runs that existing offline CPU CLI. Auto uses multilingual Turbo.
 Tiny is an explicit choice. The app searches stored cues without launching the
 helper again. Use **Cancel transcript** to stop an in-flight job.
@@ -63,9 +62,9 @@ The storage summary separates per-folder private indexes from shared model and
 provider caches. Private indexes live under `PlanB/Search/profiles` in the OS
 application data directory. With the app closed, remove an individual bound
 profile or the `profiles` directory to remove those indexes independently of
-the SDK model cache and settings.
+the PlanB AI model cache and settings.
 
-## Build against an installed SDK
+## Build the desktop application
 
 The Windows app build enables the desktop by default. On Linux, opt in to build
 the portable verification target. Provide the archives below in one local
@@ -74,10 +73,11 @@ SHA-256 digests before extraction. `PLANB_DESKTOP_FETCH_DEPENDENCIES=ON` allows
 CMake to fetch those exact archives at build time instead.
 
 ```sh
-cmake -S app -B build/app -G Ninja -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build/app -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPLANB_BUILD_DESKTOP=ON \
   -DPLANB_DESKTOP_SOURCE_CACHE=/path/to/desktop-source-archives \
-  -DCMAKE_PREFIX_PATH=/path/to/installed-sdk
+  -DPLANB_AI_SDK_DIR=/path/to/ai-assets \
+  -DPLANB_FFSSW_ARCHIVE=/path/to/libffssw-ce215845.tar
 cmake --build build/app
 ctest --test-dir build/app --no-tests=error --output-on-failure
 cmake --install build/app --prefix /path/to/installed-app
@@ -105,7 +105,7 @@ The Reading Room Index palette and typography live in
 specification through ImKit and draws progress from a host-owned view. To use
 these components in another host, carry `app/gui` with a compatible ImKit and
 Dear ImGui core and pass that host's palette, fonts, progress counts and
-operation state. The SDL and Clay bridge, filesystem dialogs, SDK worker,
+operation state. The SDL and Clay bridge, filesystem dialogs, engine worker,
 operation timestamps, formatted throughput and duration, and optional assets
 belong to the host. A future shared library can extract the `planb-gui` target
 and its independent component fixture along that boundary.
@@ -119,7 +119,7 @@ renders both forms of progress from synthetic data, with an alternate theme.
 ## Verification
 
 The desktop tests exercise SDL's software renderer and a temporary synthetic
-folder using the installed SDK. Captures are saved under the build directory.
+folder using the private search engine. Captures are saved under the build directory.
 On each native Windows architecture, also open the installed workspace from
 Explorer, exercise the native folder picker (confirm and cancel), verify
 effective DPI and keyboard focus, and verify denied and disconnected folders

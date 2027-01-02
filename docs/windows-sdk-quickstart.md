@@ -1,5 +1,8 @@
 # PlanB Search SDK 0.1.0 Windows x64
 
+This guide records the standalone Search SDK shipped in v0.1.0.
+Use that release and its source when reproducing the qualification below.
+
 Verify the archive SHA-256 against the handoff index, then extract the ZIP
 to its own directory. Use an x64 MSVC developer shell with CMake and Ninja
 already available. The runtime needs the compatible x64 Microsoft C/C++

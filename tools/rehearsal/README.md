@@ -1,5 +1,8 @@
 # Windows rehearsal kit
 
+This guide records the standalone Search SDK shipped in v0.1.0.
+Use that release and its source when reproducing the qualification below.
+
 Assemble a private kit per architecture before qualification. The assembler
 copies local, authorized inputs, verifies their SHA-256 and length before
 processing them, and records the architecture and file inventory of the

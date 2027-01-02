@@ -8,7 +8,7 @@ endif()
 file(REMOVE_RECURSE "${test_dir}")
 file(MAKE_DIRECTORY "${test_dir}/client" "${test_dir}/void")
 file(ARCHIVE_EXTRACT INPUT "${bundle_zip}" DESTINATION "${test_dir}/relocated bundle")
-file(COPY "${test_exe}" "${sdk_dll}" "${ffssw_dll}" DESTINATION "${test_dir}/client")
+file(COPY "${test_exe}" "${ffssw_dll}" DESTINATION "${test_dir}/client")
 get_filename_component(exe "${test_exe}" NAME)
 if(case STREQUAL "retrieval")
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env "PATH=${test_dir}/void"

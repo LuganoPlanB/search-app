@@ -1,13 +1,15 @@
 # Shared model storage
 
-Use the C++20 `<planb/models.hpp>` API from the independent `PlanB::LLM`
-target. The static package uses Windows CNG for SHA-256 on Windows and
-OpenSSL Crypto for the portable build. It has no search backend dependency.
-Configure with `-DPLANB_BUILD_SEARCH=OFF` for the library alone.
+PlanB Search uses the C++20 `<planb/models.hpp>` API from the
+[PlanB AI v0.1.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.1.0).
+Build Search with the [pinned AI archives](../README.md#build-and-install).
+For standalone AI consumers, use the matching AI package and its
+[model storage guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.1.0/docs/model-storage.md).
+The static AI package uses Windows CNG on Windows and OpenSSL Crypto on Linux.
 
 ```cmake
-find_package(PlanBLLM 0.1.0 CONFIG REQUIRED)
-target_link_libraries(my_client PRIVATE PlanB::LLM)
+find_package(PlanBAI 0.1.0 EXACT CONFIG REQUIRED)
+target_link_libraries(my_client PRIVATE PlanB::AI)
 ```
 
 Give `resolve_model` a trusted manifest with a full lowercase Hub commit ID
@@ -52,7 +54,7 @@ offline. The registry publishes the license text as `.planb-notice.txt` alongsid
 the verified weights.
 
 `acquire_model` first tries to reuse verified local data. On a cache miss the
-Windows SDK fetches the exact manifest files from the pinned Hugging Face
+Windows AI package fetches the exact manifest files from the pinned Hugging Face
 revision over HTTPS only after the caller passes `DownloadConsent::granted`.
 The portable Linux build supports local resolution and import. Turning on
 `offline`, `HF_HUB_OFFLINE` or `TRANSFORMERS_OFFLINE` prevents acquisition and

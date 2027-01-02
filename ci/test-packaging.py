@@ -12,35 +12,46 @@ import unittest
 import xml.etree.ElementTree as ET
 
 render = runpy.run_path("ci/winget.py")["render"]
-verify = runpy.run_path("ci/verify-release.py")["verify"]
-
-
-sdk_inputs = runpy.run_path("packaging/windows/sdk-inputs.py")
+release = runpy.run_path("ci/verify-release.py")
+verify = release["verify"]
 
 
 class Packaging(unittest.TestCase):
-    def test_sdk_binding(self):
-        with tempfile.TemporaryDirectory() as work:
-            root = Path(work)
-            (root / "bin").mkdir()
-            sdk = root / "planb-search-sdk-windows-x64.zip"
-            header = "package=planb-search-sdk\npackage-version=1.2.3\nsystem=windows\narchitecture=x64\nsearch-abi=1\n[files]\n"
-            with zipfile.ZipFile(sdk, "w") as archive:
-                for name in sdk_inputs["RUNTIMES"]:
-                    content = name.encode()
-                    (root / "bin" / name).write_bytes(content)
-                    archive.writestr("bin/" + name, content)
-                    header += f"{hashlib.sha256(content).hexdigest()}  bin/{name}\n"
-                archive.writestr("manifest.lock", header)
-            generate = sdk_inputs["generate"]
-            self.assertEqual(generate(sdk, root, "1.2.3", root), hashlib.sha256(sdk.read_bytes()).hexdigest())
-            self.assertEqual((root / "runtime.iss").read_text().count("Hash: "), 4)
-            self.assertIn("manifest.lock", (root / "verify.iss").read_text())
-            with self.assertRaisesRegex(ValueError, "version"):
-                generate(sdk, root, "1.2.4", root)
-            (root / "bin/planb-search.dll").write_bytes(b"other version")
-            with self.assertRaisesRegex(ValueError, "Runtime mismatch"):
-                generate(sdk, root, "1.2.3", root)
+    def test_app_only_setup(self):
+        config = Path("packaging/windows/setup.iss").read_text()
+        self.assertIn('AppId={{40AD9B1C-5FC2-4366-B380-FEF825F5A75D}', config)
+        self.assertIn(r'Source: "{#Payload}\*"; DestDir: "{app}"', config)
+        for legacy in ("DownloadTemporaryFile", "ExtractArchive", "SDKDIR", "SdkHash", "SdkName", "InstalledSdk"):
+            self.assertNotIn(legacy, config)
+
+    def test_v010_upgrade_cleanup(self):
+        config = Path("packaging/windows/setup.iss").read_text()
+        self.assertIn('{#SetupSetting("AppId")}_is1', config)
+        self.assertIn("'DisplayVersion', PriorVersion) and (PriorVersion = '0.1.0')", config)
+        self.assertIn("CompareText(PriorLocation, AddBackslash(AppPath)) = 0", config)
+        self.assertIn(r"LegacyDll := ExpandConstant('{app}\bin\planb-search.dll')", config)
+        self.assertIn(r"FileExists(ExpandConstant('{app}\manifest.lock'))", config)
+        self.assertIn("FILE_ATTRIBUTE_REPARSE_POINT", config)
+        self.assertIn("not IsOrdinaryEntry(LegacyDll) or not FileExists(LegacyDll) then Exit", config)
+        self.assertIn("5d9f8ab77721a190ceb3f8c24060aec2fe60db7183ec56bf6b069fa6c2033fee", config)
+        self.assertIn(
+            "if CompareText(GetSHA256OfFile(LegacyDll), LegacySearchDllHash) = 0 then begin\n"
+            "      if DeleteFile(LegacyDll) then",
+            config,
+        )
+        self.assertLess(config.index("CurStep <> ssPostInstall"), config.index("DeleteFile(LegacyDll)"))
+        self.assertEqual(config.count("DeleteFile("), 1)
+        self.assertNotIn("DelTree(", config)
+
+    def test_payload_contract(self):
+        validate = release["verify_payload"]
+        required = release["WINDOWS_PAYLOAD"]
+        validate(required, required, "test MSIX")
+        with self.assertRaisesRegex(ValueError, "missing: bin/ffssw.dll"):
+            validate(required - {"bin/ffssw.dll"}, required, "test MSIX")
+        for extra in ("bin/planb-search.dll", "include/PlanBAITargets.cmake", "models/example.gguf"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "Unexpected test MSIX member"):
+                validate(required | {extra}, required, "test MSIX")
 
     def test_inno_matches_winget(self):
         config = Path("packaging/windows/setup.iss").read_text()

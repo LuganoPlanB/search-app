@@ -3,52 +3,26 @@
 
 cmake_minimum_required(VERSION 3.25)
 include(cmake/version.cmake)
-project(PlanBSearch VERSION ${PLANB_VERSION} DESCRIPTION "PlanB Search SDK" LANGUAGES C CXX)
+project(PlanBSearchApp VERSION ${PLANB_VERSION} DESCRIPTION "PlanB Search" LANGUAGES C CXX)
 
 include(GNUInstallDirs)
-include(CMakePackageConfigHelpers)
 include(CTest)
-option(PLANB_BUILD_SEARCH "Build the search SDK and its backend" ON)
 # Promote only after the same candidate passes both frozen corpora with the
 # qualified Windows Recoll runtime.
 set(PLANB_SEARCH_JOINT_QUALIFIED ON)
-if(WIN32 AND PLANB_BUILD_SEARCH)
+if(WIN32)
     set(PLANB_RECOLL_BUNDLE_ZIP "" CACHE FILEPATH "Pinned Plan A ZIP for native Recoll tests")
 endif()
-install(FILES LICENSE NOTICE DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
-include(cmake/llm.cmake)
-if(PLANB_BUILD_SEARCH)
-    include(cmake/ffssw.cmake)
-endif()
-if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
-    if(PLANB_BUILD_SEARCH)
-        find_package(Python3 3.11 QUIET COMPONENTS Interpreter)
-        if(Python3_Interpreter_FOUND)
-            add_test(NAME sdk.rehearsal-kit COMMAND "${Python3_EXECUTABLE}" -I
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/rehearsal_kit.py" -v)
-            set_tests_properties(sdk.rehearsal-kit PROPERTIES TIMEOUT 30)
-        endif()
-        set(installed_test sdk.installed-consumers)
-    else()
-        set(installed_test llm.installed-consumer)
-    endif()
-    configure_file(tests/installed.cmake.in tests/installed.cmake @ONLY)
-    add_test(NAME ${installed_test} COMMAND ${CMAKE_COMMAND}
-        "-Dconfig=$<CONFIG>" "-Dinstall_bindir=${CMAKE_INSTALL_BINDIR}"
-        -P "${CMAKE_CURRENT_BINARY_DIR}/tests/installed.cmake")
-    set_tests_properties(${installed_test} PROPERTIES TIMEOUT 150)
-endif()
-if(NOT PLANB_BUILD_SEARCH)
-    return()
-endif()
+include(cmake/ffssw.cmake)
+include(cmake/ai-sdk.cmake)
 find_package(Threads REQUIRED)
 
 set(search_sources src/search.cpp src/content.cpp src/recoll_response.cpp
     src/sync_state.cpp src/hybrid.cpp src/hybrid_merge.cpp src/hybrid_progress.cpp src/hybrid_sources.cpp
     src/semantic.cpp src/semantic_storage.cpp src/predicates.cpp
     src/media.cpp src/media_job.cpp src/media_process.cpp src/media_srt.cpp src/media_index.cpp)
-set(search_dependencies ffssw Threads::Threads PlanB::LLM)
-set(search_definitions PLANB_SEARCH_BUILDING_DLL "PLANB_FFSSW_VERSION=\"${PLANB_FFSSW_VERSION}\"")
+set(search_dependencies ffssw Threads::Threads)
+set(search_definitions "PLANB_FFSSW_VERSION=\"${PLANB_FFSSW_VERSION}\"")
 if(WIN32)
     list(APPEND search_sources src/recoll_windows.cpp src/sync_windows.cpp)
     list(APPEND search_dependencies bcrypt advapi32)
@@ -56,90 +30,43 @@ endif()
 if(FFSSW_ENABLE_REGEX)
     list(APPEND search_definitions PLANB_SEARCH_ENABLE_REGEX)
 endif()
-if(PLANB_LINUX_STATIC)
-    add_library(planb-search STATIC ${search_sources})
-    set_property(TARGET ffssw PROPERTY INTERFACE_INCLUDE_DIRECTORIES
-        "$<BUILD_INTERFACE:${PLANB_FFSSW_SOURCE}/include>")
-else()
-    add_library(planb-search SHARED ${search_sources})
-endif()
+add_library(planb-search STATIC ${search_sources})
 add_library(PlanB::Search ALIAS planb-search)
 target_compile_features(planb-search PRIVATE cxx_std_20)
 target_compile_definitions(planb-search PRIVATE ${search_definitions})
 if(PLANB_SEARCH_JOINT_QUALIFIED)
     target_compile_definitions(planb-search PRIVATE PLANB_SEARCH_ENABLE_QUALIFIED_JOINT)
 endif()
-target_include_directories(planb-search PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(planb-search PRIVATE ${search_dependencies})
-set_target_properties(planb-search PROPERTIES
-    EXPORT_NAME Search VERSION ${PROJECT_VERSION} SOVERSION 1
-    CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-if(WIN32)
-    enable_language(RC)
-    configure_file(cmake/version.rc.in version.rc @ONLY)
-    target_sources(planb-search PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
-    target_link_options(planb-search PRIVATE /PDBALTPATH:planb-search.pdb)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set(export_map "${CMAKE_CURRENT_SOURCE_DIR}/cmake/search.exports")
-    target_link_options(planb-search PRIVATE "LINKER:--no-undefined"
-        "LINKER:--version-script=${export_map}")
-    set_property(TARGET planb-search APPEND PROPERTY LINK_DEPENDS "${export_map}")
-    set_target_properties(planb-search PROPERTIES INSTALL_RPATH "$ORIGIN")
-endif()
-
-set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/PlanBSearch")
-install(TARGETS planb-search EXPORT PlanBSearchTargets)
-install(TARGETS ffssw EXPORT PlanBSearchTargets)
-install(FILES include/planb/search.h include/planb/search.hpp include/planb/semantic.h
-    include/planb/predicates.h include/planb/media.h
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/planb)
-install(FILES docs/search-api.md docs/retrieval-evaluation-v1.md docs/retrieval-held-out-v2.md
-    docs/retrieval-joint-v3.md
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/planb-search)
-install(FILES "${PLANB_FFSSW_SOURCE}/LICENSE" "${PLANB_FFSSW_SOURCE}/NOTICE"
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/planb-search/libffssw)
+target_include_directories(planb-search
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE "${planb_ai_private_headers}")
+target_link_libraries(planb-search PUBLIC PlanB::AI PRIVATE ${search_dependencies})
+set_target_properties(planb-search PROPERTIES CXX_EXTENSIONS OFF)
 configure_file(cmake/backend-provenance.txt.in backend-provenance.txt @ONLY)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/backend-provenance.txt"
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/planb-search)
-install(EXPORT PlanBSearchTargets NAMESPACE PlanB:: DESTINATION "${package_dir}")
-configure_package_config_file(cmake/PlanBSearchConfig.cmake.in
-    "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfig.cmake"
-    INSTALL_DESTINATION "${package_dir}")
-write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigVersion.cmake"
-    COMPATIBILITY SameMinorVersion)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/PlanBSearchConfigVersion.cmake" DESTINATION "${package_dir}")
-install(FILES examples/sdk/CMakeLists.txt examples/sdk/engine.c examples/sdk/filters.cpp
-    examples/sdk/media.cpp examples/sdk/reload.cpp
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search/examples")
-install(FILES docs/sdk-package.md docs/sdk-distribution.md
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/planb-search")
 
-include(cmake/sdk-zip.cmake)
-
-if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
-    configure_file(tests/sdk_zip.cmake.in tests/sdk_zip.cmake @ONLY)
-    add_test(NAME sdk.zip-examples COMMAND "${CMAKE_COMMAND}"
-        "-Dconfig=$<CONFIG>" -P "${CMAKE_CURRENT_BINARY_DIR}/tests/sdk_zip.cmake")
-    set_tests_properties(sdk.zip-examples PROPERTIES TIMEOUT 150)
-
-    add_executable(search_media_tests tests/search_media.cpp src/media_job.cpp)
-    target_include_directories(search_media_tests PRIVATE src)
-    target_link_libraries(search_media_tests PRIVATE PlanB::Search ${search_dependencies})
+option(PLANB_TEST_STATIC_MEDIA "Build the model-free media fixtures for the musl smoke test" OFF)
+if((BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING) OR PLANB_TEST_STATIC_MEDIA)
     add_executable(search_media_cli_fixture tests/search_media_cli.cpp)
     target_compile_features(search_media_cli_fixture PRIVATE cxx_std_20)
     target_link_libraries(search_media_cli_fixture PRIVATE Threads::Threads)
-    add_executable(search_media_integration_tests tests/search_media_integration.cpp
-        src/media.cpp src/media_job.cpp src/media_index.cpp src/media_process.cpp
-        src/media_srt.cpp src/semantic_storage.cpp)
-    target_compile_definitions(search_media_integration_tests PRIVATE PLANB_SEARCH_BUILDING_DLL)
+    add_executable(search_media_integration_tests tests/search_media_integration.cpp)
     target_include_directories(search_media_integration_tests PRIVATE src)
-    target_link_libraries(search_media_integration_tests PRIVATE PlanB::LLM Threads::Threads)
-    if(WIN32)
-        target_link_libraries(search_media_integration_tests PRIVATE ffssw advapi32)
-    endif()
+    target_link_libraries(search_media_integration_tests PRIVATE PlanB::Search PlanB::AI Threads::Threads)
+endif()
+
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME sdk.rehearsal-kit COMMAND "${Python3_EXECUTABLE}" -I
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/rehearsal_kit.py" -v)
+    set_tests_properties(sdk.rehearsal-kit PROPERTIES TIMEOUT 30)
+
+    foreach(model IN ITEMS BOTPSY E5_INT8 E5_FP32 MMARCO)
+        set(PLANB_LLM_${model}_TEST_MODEL "" CACHE PATH "Optional ${model} search test model")
+    endforeach()
+
+    add_executable(search_media_tests tests/search_media.cpp)
+    target_include_directories(search_media_tests PRIVATE src)
+    target_link_libraries(search_media_tests PRIVATE PlanB::Search ${search_dependencies})
     foreach(mode IN ITEMS integration failures)
         add_test(NAME sdk.media-${mode} COMMAND ${CMAKE_COMMAND}
             "-Ddriver=$<TARGET_FILE:search_media_integration_tests>"
@@ -157,7 +84,8 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         "${CMAKE_CURRENT_BINARY_DIR}/media-job")
     set_tests_properties(sdk.media-job sdk.media-probe PROPERTIES TIMEOUT 20)
     if(WIN32)
-        set_tests_properties(sdk.media-job sdk.media-probe PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(sdk.media-job sdk.media-probe sdk.media-integration sdk.media-failures
+            PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
     endif()
 
@@ -178,6 +106,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
 
     add_executable(search_hybrid_merge_tests tests/search_hybrid_merge.cpp src/hybrid_merge.cpp)
     target_include_directories(search_hybrid_merge_tests PRIVATE src include)
+    target_link_libraries(search_hybrid_merge_tests PRIVATE PlanB::AI)
     target_compile_features(search_hybrid_merge_tests PRIVATE cxx_std_20)
     set_target_properties(search_hybrid_merge_tests PROPERTIES CXX_EXTENSIONS OFF)
     add_test(NAME sdk.hybrid-merge COMMAND search_hybrid_merge_tests)
@@ -214,7 +143,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:ffssw>")
     endif()
     add_executable(query_command_tests tests/query_commands.cpp)
-    target_link_libraries(query_command_tests PRIVATE PlanB::LLM PlanB::Search)
+    target_link_libraries(query_command_tests PRIVATE PlanB::AI PlanB::Search)
     set_target_properties(query_command_tests PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(query_command_tests PRIVATE /utf-8)
@@ -224,7 +153,6 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     if(PLANB_LLM_BOTPSY_TEST_MODEL)
         add_test(NAME sdk.command-botpsy COMMAND query_command_tests "${PLANB_LLM_BOTPSY_TEST_MODEL}")
         set_tests_properties(sdk.command-botpsy PROPERTIES TIMEOUT 270)
-        set_tests_properties(${installed_test} PROPERTIES TIMEOUT 450)
     endif()
     if(WIN32)
         set_tests_properties(sdk.command-fallback PROPERTIES
@@ -236,7 +164,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     endif()
     if(PLANB_LLM_E5_INT8_TEST_MODEL)
         add_executable(search_semantic_tests tests/search_semantic.cpp)
-        target_link_libraries(search_semantic_tests PRIVATE PlanB::Search PlanB::LLM Threads::Threads)
+        target_link_libraries(search_semantic_tests PRIVATE PlanB::Search PlanB::AI Threads::Threads)
         if(WIN32)
             target_link_libraries(search_semantic_tests PRIVATE advapi32)
         endif()
@@ -256,17 +184,17 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     endif()
     if(PLANB_LLM_E5_INT8_TEST_MODEL AND PLANB_LLM_MMARCO_TEST_MODEL)
         # The evaluation executable owns a separate build of Search. The
-        # installed shared library never receives the evaluation definition.
+        # app's search library never receives the evaluation definition.
         add_executable(search_retrieval_eval tests/search_retrieval_eval.cpp ${search_sources})
-        target_include_directories(search_retrieval_eval PRIVATE include src)
+        target_include_directories(search_retrieval_eval PRIVATE include src "${planb_ai_private_headers}")
         target_compile_definitions(search_retrieval_eval PRIVATE ${search_definitions}
             PLANB_SEARCH_EVALUATE_UNQUALIFIED_AI)
         if(PLANB_SEARCH_JOINT_QUALIFIED)
             target_compile_definitions(search_retrieval_eval PRIVATE PLANB_TEST_REQUIRE_JOINT_GATES)
         endif()
-        target_link_libraries(search_retrieval_eval PRIVATE ${search_dependencies})
+        target_link_libraries(search_retrieval_eval PRIVATE PlanB::AI ${search_dependencies})
         add_executable(search_retrieval_release tests/search_retrieval_eval.cpp)
-        target_link_libraries(search_retrieval_release PRIVATE PlanB::Search PlanB::LLM Threads::Threads)
+        target_link_libraries(search_retrieval_release PRIVATE PlanB::Search PlanB::AI Threads::Threads)
         set_target_properties(search_retrieval_eval search_retrieval_release PROPERTIES CXX_EXTENSIONS OFF)
         set(retrieval_inputs "${ort_runtime}" "${PLANB_LLM_E5_INT8_TEST_MODEL}"
             "${PLANB_LLM_MMARCO_TEST_MODEL}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
@@ -314,7 +242,6 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
                     "-Dbundle_zip=${PLANB_RECOLL_BUNDLE_ZIP}"
                     "-Dtest_exe=$<TARGET_FILE:search_content_tests>"
                     "-Dffssw_dll=$<TARGET_FILE:ffssw>"
-                    "-Dsdk_dll=$<TARGET_FILE:planb-search>"
                     "-Dsemantic_runtime=${ort_runtime}"
                     "-Dsemantic_e5=${PLANB_LLM_E5_INT8_TEST_MODEL}"
                     "-Dtest_dir=${CMAKE_CURRENT_BINARY_DIR}/recoll-${case}-fixture"
@@ -324,3 +251,5 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         endif()
     endif()
 endif()
+
+add_subdirectory(app)

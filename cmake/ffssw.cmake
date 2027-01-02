@@ -24,7 +24,7 @@ set(vendor_dir "${CMAKE_CURRENT_BINARY_DIR}/vendor/${PLANB_FFSSW_REVISION}")
 set(PLANB_FFSSW_SOURCE "${vendor_dir}/libffssw")
 file(ARCHIVE_EXTRACT INPUT "${PLANB_FFSSW_ARCHIVE}" DESTINATION "${vendor_dir}")
 
-option(PLANB_LINUX_STATIC "Build static Linux SDK archives for musl" OFF)
+option(PLANB_LINUX_STATIC "Build the static Linux app for musl" OFF)
 function(planb_build_ffssw)
     set(BUILD_TESTING OFF)
     set(FFSSW_LINUX_STATIC "${PLANB_LINUX_STATIC}")
