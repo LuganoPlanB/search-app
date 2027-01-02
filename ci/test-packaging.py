@@ -6,6 +6,7 @@
 import hashlib
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import zipfile
 import unittest
@@ -17,6 +18,24 @@ verify = release["verify"]
 
 
 class Packaging(unittest.TestCase):
+    def test_ai_downloads(self):
+        # Stub curl so the packaging job can exercise each profile offline.
+        script = """
+        curl() {
+            while (( $# )) && [[ "$1" != --output ]]; do shift; done
+            printf '%s' "$3" > "$2"
+        }
+        PLANB_AI_SDK_DIR="$2"
+        source ci/fetch-ai.sh "$1"
+        """
+        for profile in ("windows-x64", "linux-native-x64", "linux-musl-x64", "sources"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as work:
+                subprocess.run(["bash", "-c", script, "test", profile, work], check=True)
+                name = "llama.cpp-b12169.tar.gz" if profile == "sources" else f"planb-ai-sdk-{profile}.zip"
+                self.assertEqual(list(Path(work).iterdir()), [Path(work, name)])
+                self.assertEqual(Path(work, name).read_text(),
+                                 f"https://github.com/LuganoPlanB/ai-sdk/releases/download/v0.2.0/{name}")
+
     def test_app_only_setup(self):
         config = Path("packaging/windows/setup.iss").read_text()
         self.assertIn('AppId={{40AD9B1C-5FC2-4366-B380-FEF825F5A75D}', config)

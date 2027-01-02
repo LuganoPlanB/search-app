@@ -1,6 +1,6 @@
 # Optional BotPsy query filters
 
-The [PlanB AI v0.1.0 command API](https://github.com/LuganoPlanB/ai-sdk/blob/v0.1.0/docs/command-filters.md)
+The [PlanB AI v0.2.0 command API](https://github.com/LuganoPlanB/ai-sdk/blob/v0.2.0/docs/command-filters.md)
 in `<planb/commands.h>` prepares an optional search interpretation.
 It uses the verified local model registry or an explicit absolute, UTF-8 model
 path. A null parser returns the unchanged request as a literal fallback. A
@@ -64,7 +64,7 @@ exports remain research candidates for accelerator qualification.
 ## Pinned development artifacts
 
 The artifact table records the backend source and model pins. Search consumes
-the [pinned AI release archives](../README.md#build-and-install).
+the [pinned AI release ZIP](../README.md#build-and-install).
 
 | Artifact | Revision | SHA-256 |
 |---|---|---|

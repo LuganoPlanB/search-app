@@ -491,7 +491,7 @@ helper exits successfully. Interrupted checkpoints, malformed timestamps and
 failed or cancelled runs publish no cues. The engine uses a cooperative
 interrupt on Linux and terminates the private process job on Windows when it
 cancels. This path uses `planb_llm_cancel_create` from the pinned
-[PlanB AI dependency](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.1.0).
+[PlanB AI dependency](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.2.0).
 The process timeout covers the helper after local verification. Changes during
 a job block publication.
 

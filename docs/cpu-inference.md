@@ -1,7 +1,7 @@
 # Offline CPU inference
 
 Search uses `PlanB::AI` from the pinned
-[PlanB AI v0.1.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.1.0).
+[PlanB AI v0.2.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.2.0).
 PlanB AI provides a C interface in `planb/llm.h` and a C++20 interface in
 `planb/llm.hpp`. Applications can create one embedder per model variant and
 reuse it for queries and passages. A cancellation handle may be shared by
@@ -10,7 +10,7 @@ operations to cancel them together. In C++, pass a `std::stop_token`.
 ## Build and local model setup
 
 [Build Search](../README.md#build-and-install) with the matching AI release
-archives. The Windows and native Linux x64 AI packages include ONNX Runtime
+ZIP. The Windows and native Linux x64 AI packages include ONNX Runtime
 1.32.0 and SentencePiece 0.2.1. The Linux musl package provides model storage
 and literal fallback.
 
@@ -20,7 +20,7 @@ Use `bin/onnxruntime.dll` on Windows and `lib/planb-ai-sdk/libonnxruntime.so`
 in a default native Linux install. Keep the companion provider library beside
 the runtime. Third-party notices are under `share/planb-ai-sdk` in the default
 install. For AI build inputs and standalone checks, see the
-[pinned AI inference guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.1.0/docs/cpu-inference.md).
+[pinned AI inference guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.2.0/docs/cpu-inference.md).
 
 On x64 the SDK verifies SSSE3, SSE4.1, SSE4.2 and POPCNT before loading the
 runtime. An older x64 CPU gets the same provider-unavailable diagnostic.
@@ -145,7 +145,7 @@ automatic NPU, GPU and CPU preference in `PLANB_LLM_ONNX_HARDWARE`.
 
 ## Standard-user Windows startup trace
 
-Run the following from the pinned PlanB AI v0.1.0 source checkout
+Run the following from the pinned PlanB AI v0.2.0 source checkout
 as a standard Windows x64 user. Use the AI `windows-sdk` build with
 local pinned CPU fixtures.
 Use the ordinary qualification environment with outbound connectivity
@@ -201,7 +201,7 @@ slightly with padding, batch composition and CPU instruction dispatch.
 
 Search uses `PLANB_LLM_E5_INT8_TEST_MODEL` and
 `PLANB_LLM_MMARCO_TEST_MODEL` for the optional model-dependent engine checks.
-The [AI inference guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.1.0/docs/cpu-inference.md#verify-local-fixtures)
+The [AI inference guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.2.0/docs/cpu-inference.md#verify-local-fixtures)
 documents the AI package's vector and installed-client tests and the fixture
 regeneration commands. See the [profile provenance](#ort-1320-int8-cpu-reference-provenance).
 
@@ -232,7 +232,7 @@ per call and a cancelled call retains the existing session for future requests.
 Provider diagnostics identify the graph, tokenizer, runtime, pair layout and
 output semantics.
 
-In the AI v0.1.0 source checkout, set `PLANB_LLM_MMARCO_TEST_MODEL` to
+In the AI v0.2.0 source checkout, set `PLANB_LLM_MMARCO_TEST_MODEL` to
 the verified local snapshot for the four language fixtures and warm CPU benchmark. The benchmark reports p50/p95 for
 40 batches of four candidates after four warm-up calls and peak process RSS
 including model load. To regenerate fixture logits, run

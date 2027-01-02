@@ -2,8 +2,8 @@
 
 **Search checks** runs the portable engine and CLI suites on Ubuntu and
 Windows x64 for pull requests, including forks, and merge queues. The build jobs
-download the versioned public PlanB AI archives without credentials. CMake
-checks the pinned SHA-256 digests before extraction. The fast path skips model
+each download one public PlanB AI ZIP for their target platform. CMake
+checks the pinned SHA-256 digest before extraction. The fast path skips model
 acquisition, desktop builds and packaging.
 Manual Search checks default to the fast profile. Supply a version to build
 and test Windows and musl packages without publishing. At 02:17 UTC the nightly
@@ -24,7 +24,9 @@ Without a bump the workflow skips packaging and publication.
 
 Once builds and package checks pass, the workflow publishes the tested app
 packages and `SHA256SUMS`. The release also carries source archives for Search,
-libffssw, PlanB AI, the four desktop dependencies, SentencePiece and llama.cpp.
+libffssw, the four desktop dependencies and llama.cpp. The
+[release notes](release-notes.md) link the exact PlanB AI and SentencePiece
+sources. The SDK ZIP includes both integration headers needed by Search.
 The installed notices include the bundled ONNX Runtime attribution and the
 AI provenance record. Manual release runs on main follow the same rules.
 The verified files are available in the run's `planb-search-release` artifact.

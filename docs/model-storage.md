@@ -1,14 +1,14 @@
 # Shared model storage
 
 PlanB Search uses the C++20 `<planb/models.hpp>` API from the
-[PlanB AI v0.1.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.1.0).
-Build Search with the [pinned AI archives](../README.md#build-and-install).
+[PlanB AI v0.2.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.2.0).
+Build Search with the [pinned AI ZIP](../README.md#build-and-install).
 For standalone AI consumers, use the matching AI package and its
-[model storage guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.1.0/docs/model-storage.md).
+[model storage guide](https://github.com/LuganoPlanB/ai-sdk/blob/v0.2.0/docs/model-storage.md).
 The static AI package uses Windows CNG on Windows and OpenSSL Crypto on Linux.
 
 ```cmake
-find_package(PlanBAI 0.1.0 EXACT CONFIG REQUIRED)
+find_package(PlanBAI 0.2.0 EXACT CONFIG REQUIRED)
 target_link_libraries(my_client PRIVATE PlanB::AI)
 ```
 

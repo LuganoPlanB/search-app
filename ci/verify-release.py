@@ -18,8 +18,6 @@ MSIX = "planb-search-app-windows-x64.msix"
 LINUX = "planb-search-app-linux-musl-x64.tar.xz"
 DESKTOP_SOURCES = "planb-search-desktop-sources.tar.gz"
 SOURCE_DIGESTS = {
-    "planb-ai-sdk-source.tar.gz": "9d67146839ad7d2660adc8d8cf2fab1dd37e15ecbb4999e994ca163b15b82b44",
-    "sentencepiece-0.2.1.tar.gz": "8138cec27c2f2282f4a34d9a016e3374cd40e5c6e9cb335063db66a0a3b71fad",
     "llama.cpp-b12169.tar.gz": "fd8177ae66451a6d10b4e37c3b96471728244bfc3485174c3bf08e2c6759520a",
 }
 FFSSW_DIGEST = "7a492dcea40786c0e3a4bc1af825eda115eb6de7bc61abb060a97ac3255e0430"

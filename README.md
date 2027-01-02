@@ -10,11 +10,11 @@ Use CMake 3.25+, Ninja and a C++23 toolchain on x64. On Windows, use an x64
 Visual Studio developer environment. Linux also requires OpenSSL Crypto
 development files.
 
-Place `planb-ai-sdk-source.tar.gz` and the matching binary ZIP
+Place the binary ZIP for your platform
 (`planb-ai-sdk-windows-x64.zip`, `planb-ai-sdk-linux-native-x64.zip` or
 `planb-ai-sdk-linux-musl-x64.zip`) from the public
-[LuganoPlanB/ai-sdk v0.1.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.1.0)
-in a local directory. CMake verifies both archive digests before extraction.
+[LuganoPlanB/ai-sdk v0.2.0 release](https://github.com/LuganoPlanB/ai-sdk/releases/tag/v0.2.0)
+in a local directory. CMake verifies the ZIP digest before extraction.
 The AI version is pinned independently of the Search app version.
 
 Create the offline libffssw input from the accepted revision.
